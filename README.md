@@ -29,6 +29,7 @@ python3 android/build_apk.py   # android/build/TURBOX-LITE.apk
 Sohbet, sesli mod, derin araştırma, konsey, görsel ve film stüdyosu, uygulama atölyesi, besteci ve 29 araç tek sayfada.
 
 - Kurulum istemeden açılır: hazır mod Pollinations'ın anahtarsız ucunu kullanır (ağ başına günde 100 yanıt, 45 saniyede bir görsel, görselde Pollinations imzası).
+- claude.ai'de özel sayfa (artifact) olarak açılınca anahtarsız çalışır: sorular bakan kişinin kendi Claude hakkıyla yanıtlanır. Orada dış servislere çıkış yoktur; web araması, çizim ve dosya kaydı platformun `sample` ve `downloads` yetenekleriyle yapılır.
 - Daha güçlü modeller için ücretsiz Google Gemini ya da Groq anahtarı, OpenRouter, Pollinations anahtarı, kendi OpenAI uyumlu adresin ya da Puter girişi bağlanır. Puter yalnızca sayfa bir web adresinden açılınca çalışır, dosya olarak açılınca çalışmaz. Topluluk ağı (AI Horde) da anahtarsızdır.
 - Anahtarlar yalnızca kullanıcının tarayıcısında saklanır. Koda anahtar yazma, depo herkese açık.
 - Kaynak `turbox-ai/src/` içinde. `python3 turbox-ai/build.py` hepsini `turbox-ai/index.html` dosyasında birleştirir. Bu çıktı bilerek depoda durur.

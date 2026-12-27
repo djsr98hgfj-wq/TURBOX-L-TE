@@ -88,20 +88,25 @@ async function ajan({ s, m, ist, signal, degis, ses, ek, duzey = A.duzey, caba }
   const cb = {
     metin: (t) => { m.ham = (m.ham || '') + t; const a = dusunceAyir(m.ham); m.metin = (m.onMetin || '') + a.metin; if (a.dusunce) m.dusunce = a.dusunce; degis(); },
     dusunce: (t) => { m.dusunce = (m.dusunce || '') + t; degis(); },
+    sil: () => { m.ham = ''; m.metin = m.onMetin || ''; degis(); },
     yol: (y) => { m.motor = y.motor; m.model = y.model; },
     gecis: (a, b, e) => { if (a.motor !== b.motor) m.adimlar.push({ ik: 'git-branch', ad: `${MOTOR[a.motor].ad} yanıt vermedi, ${MOTOR[b.motor].ad} devraldı`, alt: e.message, d: 'tamam' }); degis(); },
   };
+  const calistir = async (isim, a, sig = signal) => {
+    const T = ARAC[isim]; const ad = { ik: T?.ik || 'wrench', ad: T ? T.ad(a) : isim, d: 'suruyor' }; m.adimlar.push(ad); degis(); let y;
+    try { if (!T) throw new Error('Böyle bir araç yok'); y = String(await T.f(a, { signal: sig, kaynak: kaynakEkle, ekle: (x) => { m.medya.push(x); degis(); }, durum: (x) => { ad.alt = x; degis(); } })); ad.d = 'tamam'; ad.alt = ''; } catch (e) { const h = hataYorumla(e); if (h.tur === 'iptal') throw h; ad.d = 'hata'; ad.alt = h.message; y = 'Araç hatası: ' + h.message + ' Kullanıcıya dürüstçe söyle ya da başka yol dene.'; }
+    degis(); return y.slice(0, 14000);
+  };
   for (let tur = 0; tur < 8; tur++) {
     m.ham = '';
-    const r = await Zeka.akis({ mesajlar, araclar: aracli && tur < 7 ? aracListesi() : undefined, duzey, caba: caba || { hizli: 'low', dengeli: 'medium', dahi: 'high' }[duzey], sicaklik: A.sicaklik, signal, gorsel: gorselVar }, cb);
+    const r = await Zeka.akis({ mesajlar, araclar: aracli && tur < 7 ? aracListesi() : undefined, duzey, caba: caba || { hizli: 'low', dengeli: 'medium', dahi: 'high' }[duzey], sicaklik: A.sicaklik, signal, gorsel: gorselVar, calistir }, cb);
+    if (r.kesik) m.metin += '\n\n*Yanıt uzunluk sınırında kesildi. "Devam et" yazarsan sürdürürüm.*';
     if (!r.cagrilar.length) break;
     mesajlar.push({ role: 'assistant', content: dusunceAyir(r.metin).metin || null, tool_calls: r.cagrilar });
     if (m.metin && !/\s$/.test(m.metin)) m.metin += '\n\n'; m.onMetin = m.metin;
     const yanitlar = await Promise.all(r.cagrilar.map(async (c) => {
-      const T = ARAC[c.function.name]; let a = {}; try { a = JSON.parse(c.function.arguments || '{}') || {}; } catch { a = jsonBul(c.function.arguments) || {}; }
-      const ad = { ik: T?.ik || 'wrench', ad: T ? T.ad(a) : c.function.name, d: 'suruyor' }; m.adimlar.push(ad); degis(); let y;
-      try { if (!T) throw new Error('Böyle bir araç yok'); y = String(await T.f(a, { signal, kaynak: kaynakEkle, ekle: (x) => { m.medya.push(x); degis(); }, durum: (x) => { ad.alt = x; degis(); } })); ad.d = 'tamam'; ad.alt = ''; } catch (e) { const h = hataYorumla(e); if (h.tur === 'iptal') throw h; ad.d = 'hata'; ad.alt = h.message; y = 'Araç hatası: ' + h.message + ' Kullanıcıya dürüstçe söyle ya da başka yol dene.'; }
-      degis(); return { role: 'tool', tool_call_id: c.id, content: y.slice(0, 14000) };
+      let a = {}; try { a = JSON.parse(c.function.arguments || '{}') || {}; } catch { a = jsonBul(c.function.arguments) || {}; }
+      return { role: 'tool', tool_call_id: c.id, content: await calistir(c.function.name, a) };
     }));
     mesajlar.push(...yanitlar);
   }
@@ -115,18 +120,18 @@ async function arastir({ s, m, soru, signal, degis }) {
   const bugun = new Date().toLocaleDateString('tr-TR', { dateStyle: 'long' }); const gecmis = s.mesajlar.slice(-5, -1).map((x) => `${x.rol === 'ben' ? 'Kullanıcı' : 'Yardımcı'}: ${(x.metin || '').slice(0, 400)}`).join('\n');
   let a = adim('list-checks', 'Araştırma planı çıkarılıyor');
   let plan = await Zeka.sor(`Bugün ${bugun}. ${gecmis ? 'Önceki konuşma:\n' + gecmis + '\n\n' : ''}Araştırma sorusu: ${soru}\n\nBu soruyu eksiksiz yanıtlamak için birbirinden farklı açılara bakan 5 web araması tasarla; en az ikisi İngilizce olsun. Yalnızca JSON: {"sorgular":["..."]}`, { json: true, signal, duzey: 'dengeli' }).catch((e) => { if (e.tur === 'iptal' || e.tur === 'bagsiz') throw e; return null; });
-  let sorgu = (plan?.sorgular || []).map(String).filter(Boolean).slice(0, 6); if (!sorgu.length) sorgu = [soru]; a.d = 'tamam'; a.ad = `${sorgu.length} aramalık plan hazır`;
+  let sorgu = (plan?.sorgular || []).map(String).filter(Boolean).slice(0, claudeModu() ? 3 : 6); if (!sorgu.length) sorgu = [soru]; a.d = 'tamam'; a.ad = `${sorgu.length} aramalık plan hazır`;
   const notlar = []; const okunan = new Set();
   const tara = async (l) => {
     const sonuc = [];
     for (let i = 0; i < l.length; i += 2) await Promise.all(l.slice(i, i + 2).map(async (q) => { const x = adim('globe', q); try { const r = await Web.ara(q, { signal, derin: true }); x.alt = `${r.kaynaklar.length} kaynak`; x.d = r.kaynaklar.length || r.metin ? 'tamam' : 'hata'; r.kaynaklar.forEach(no); if (r.metin) notlar.push(`ARAMA "${q}": ${r.metin.slice(0, 3500)}\nKaynakları: ${r.kaynaklar.slice(0, 8).map((k) => `[${no(k)}] ${k.baslik}`).join('; ')}`); for (const k of r.kaynaklar) if (k.alinti) notlar.push(`[${no(k)}] ${k.baslik}: ${k.alinti.slice(0, 900)}`); sonuc.push(...r.kaynaklar); } catch (e) { const h = hataYorumla(e); if (h.tur === 'iptal') throw h; x.d = 'hata'; x.alt = h.message; } degis(); }));
-    const ok = []; const alan = new Set(); for (const k of sonuc) { let h = ''; try { h = new URL(k.url).hostname; } catch { continue; } if (okunan.has(k.url) || /youtube|facebook|instagram|tiktok|x\.com|twitter/.test(h) || (alan.has(h) && !/vertexaisearch/.test(h))) continue; alan.add(h); ok.push(k); if (ok.length >= 4) break; }
+    if (claudeModu()) return; const ok = []; const alan = new Set(); for (const k of sonuc) { let h = ''; try { h = new URL(k.url).hostname; } catch { continue; } if (okunan.has(k.url) || /youtube|facebook|instagram|tiktok|x\.com|twitter/.test(h) || (alan.has(h) && !/vertexaisearch/.test(h))) continue; alan.add(h); ok.push(k); if (ok.length >= 4) break; }
     await Promise.all(ok.map(async (k) => { okunan.add(k.url); const x = adim('book-open', String(k.baslik).slice(0, 70)); try { const t = await Web.oku(k.url, signal, 7000); notlar.push(`[${no(k)}] ${k.baslik} (sayfa metni): ${t}`); x.d = 'tamam'; } catch (e) { const h = hataYorumla(e); if (h.tur === 'iptal') throw h; x.d = 'hata'; x.alt = 'Sayfa okunamadı'; } degis(); }));
   };
   await tara(sorgu);
   if (!notlar.length) throw new ZekaHata('ag', 'Hiçbir kaynağa ulaşılamadı. İnternet bağlantını kontrol et.');
   a = adim('eye', 'Eksik kalan noktalar aranıyor');
-  const ek = await Zeka.sor(`Soru: ${soru}\n\nToplanan notlar:\n${notlar.join('\n\n').slice(0, 24000)}\n\nSoruyu güvenle yanıtlamak için eksik ya da çelişkili kalan ne var? Varsa en çok 2 yeni arama yaz. Yalnızca JSON: {"sorgular":[]}`, { json: true, signal, duzey: 'dengeli' }).catch((e) => { if (e.tur === 'iptal') throw e; return null; });
+  const ek = claudeModu() ? null : await Zeka.sor(`Soru: ${soru}\n\nToplanan notlar:\n${notlar.join('\n\n').slice(0, 24000)}\n\nSoruyu güvenle yanıtlamak için eksik ya da çelişkili kalan ne var? Varsa en çok 2 yeni arama yaz. Yalnızca JSON: {"sorgular":[]}`, { json: true, signal, duzey: 'dengeli' }).catch((e) => { if (e.tur === 'iptal') throw e; return null; });
   const y = (ek?.sorgular || []).map(String).filter((q) => q && !sorgu.includes(q)).slice(0, 2); a.d = 'tamam'; a.ad = y.length ? 'Eksikler için yeniden aranıyor' : 'Kaynaklar yeterli'; degis(); if (y.length) await tara(y);
   a = adim('pencil', 'Rapor yazılıyor');
   const cb = { metin: (t) => { m.ham = (m.ham || '') + t; m.metin = dusunceAyir(m.ham).metin; degis(); }, dusunce: (t) => { m.dusunce = (m.dusunce || '') + t; degis(); }, yol: (q) => { m.motor = q.motor; m.model = q.model; } };
@@ -159,6 +164,6 @@ async function serbest({ m, soru, signal, degis }) {
   const a = { ik: 'globe', ad: 'Açık kaynaklarda aranıyor', d: 'suruyor' }; m.adimlar.push(a); degis(); const st = sade(t);
   const h = st.match(/(?:hava(?: durumu)?(?: nasil)?\s+)?([a-z]{3,}(?: [a-z]{3,})?)?\s*(?:de|da|te|ta)?\s*hava/); if (/\bhava\b/.test(st)) { const y = t.replace(/['’](de|da|te|ta|nin|nın|nun|nün|in|ın|un|ün)\b/gi, '').replace(/\b(bugün|yarın|şu an|hava|havası|durumu|nasıl|kaç|derece|için)\b/gi, ' ').replace(/[?!.]/g, '').trim(); const v = await havaAl(y || 'İstanbul', signal).catch(() => (h && h[1] ? havaAl(h[1], signal).catch(() => null) : null)); if (v) { a.d = 'tamam'; a.ad = `Hava durumu: ${v.yer}`; m.medya.push({ tur: 'hava', v }); m.metin = `**${v.yer}** şu an ${v.simdi.derece} derece, ${v.simdi.durum.toLocaleLowerCase('tr')}.`; return degis(); } }
   const r = await Web.ara(t, { signal }); a.ad = `${r.kaynaklar.length} kaynak bulundu`; a.d = r.kaynaklar.length ? 'tamam' : 'hata'; m.kaynaklar.push(...r.kaynaklar.slice(0, 8).map((x) => ({ baslik: x.baslik, url: x.url })));
-  m.metin = r.kaynaklar.length ? r.kaynaklar.slice(0, 3).map((x, i) => `**${x.baslik}** [${i + 1}]\n${(x.alinti || '').split(/(?<=[.!?])\s+/).slice(0, 4).join(' ')}`).join('\n\n') : 'Bu konuda açık kaynaklarda bir şey bulamadım.';
+  m.metin = r.kaynaklar.length ? r.kaynaklar.slice(0, 3).map((x, i) => `**${x.baslik}** [${i + 1}]\n${(x.alinti || '').replace(/([.!?])\s+/g, '$1\u0001').split('\u0001').slice(0, 4).join(' ')}`).join('\n\n') : 'Bu konuda açık kaynaklarda bir şey bulamadım.';
   degis();
 }

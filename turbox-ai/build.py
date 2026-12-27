@@ -9,7 +9,7 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parent
 SRC = ROOT / 'src'
 # Order matters: every file shares one scope.
-JS = ['icons', 'core', 'md', 'sound', 'engines', 'tools', 'brain', 'orb', 'voice', 'chat', 'studio', 'ui', 'settings', 'toolbox', 'main']
+JS = ['icons', 'core', 'md', 'sound', 'engines', 'claude', 'tools', 'brain', 'orb', 'voice', 'chat', 'studio', 'ui', 'settings', 'toolbox', 'main']
 
 
 def main():
@@ -17,7 +17,8 @@ def main():
     for name in JS:
         code = (SRC / (name + '.js')).read_text(encoding='utf-8')
         # Any of these inside an inline script can end it early or swallow the real closing tag.
-        for bad in ('</script', '<script', '<!--'):
+        # Lookbehind breaks the whole script on iPhones older than iOS 16.4.
+        for bad in ('</script', '<script', '<!--', '(?<=', '(?<!'):
             if bad in code.lower():
                 raise SystemExit(bad + ' inside ' + name + '.js')
         parts.append(code)

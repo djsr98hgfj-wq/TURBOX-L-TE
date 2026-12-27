@@ -96,7 +96,7 @@ function md(metin, { kaynak = 0, akis = false } = {}) {
     if (/^\s*(\$\$|\\\[)/.test(l)) { let t = l.replace(/^\s*(\$\$|\\\[)/, ''); i++; while (!/(\$\$|\\\])\s*$/.test(t) && i < s.length) t += '\n' + s[i++]; t = t.replace(/(\$\$|\\\])\s*$/, '').trim(); c += `<div class="frm blok" data-f="${esc(t)}">${esc(t)}</div>`; continue; }
     if (/^\s*>/.test(l)) { const k = []; while (i < s.length && /^\s*>/.test(s[i])) k.push(s[i++].replace(/^\s*>\s?/, '')); c += `<blockquote>${md(k.join('\n'), { kaynak })}</blockquote>`; continue; }
     if (l.includes('|') && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(s[i + 1] || '') && s[i + 1].includes('|')) {
-      const h = (r) => r.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((x) => x.trim());
+      const h = (r) => r.trim().replace(/^\||\|$/g, '').replace(/\\\|/g, '\u0002').split('|').map((x) => x.replace(/\u0002/g, '\\|').trim());
       const b = h(l), a = h(s[i + 1]).map((x) => (/^:.*:$/.test(x) ? 'center' : /:$/.test(x) ? 'right' : '')); i += 2;
       let t = ''; while (i < s.length && s[i].includes('|') && s[i].trim()) { const r = h(s[i++]); t += `<tr>${b.map((_, k) => `<td${a[k] ? ` style="text-align:${a[k]}"` : ''}>${y(r[k] || '')}</td>`).join('')}</tr>`; }
       c += `<div class="tablo" tabindex="0"><table><thead><tr>${b.map((x, k) => `<th${a[k] ? ` style="text-align:${a[k]}"` : ''}>${y(x)}</th>`).join('')}</tr></thead><tbody>${t}</tbody></table></div>`; continue;

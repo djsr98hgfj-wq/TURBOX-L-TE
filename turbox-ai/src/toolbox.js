@@ -20,9 +20,9 @@ const ARACLAR = [
   { id: 'odev', g: 'Öğren', ad: 'Soru çöz', ik: 'camera', ac: 'Fotoğrafını çek, adım adım', dog() { Arayuz.git('sohbet'); $('#yaz').value = 'Bu soruyu adım adım çöz. Her adımın nedenini söyle, sonunda yanıtı başka bir yolla doğrula.'; Arayuz.boy(); Ekler.sec('image/*'); } },
   { id: 'kod', g: 'Öğren', ad: 'Kod incele', ik: 'bug', ac: 'Hata bul, açıkla, düzelt', al: [uz('m', 'Kod', '', 8), sc('i', 'Ne yapayım?', ['Hatayı bul ve düzelt', 'Satır satır açıkla', 'Hızlandır', 'Başka dile çevir (Python)', 'Test yaz'])], is: (v) => `${v.i}:\n\n\`\`\`\n${v.m}\n\`\`\`\nDüzeltme yapıyorsan dosyanın tam halini ver.` },
   { id: 'dogrula', g: 'Öğren', ad: 'Doğru mu?', ik: 'eye', ac: 'İddiayı kaynaklarla sınar', al: [uz('m', 'İddia', 'İnsan beyninin yalnızca yüzde 10 kadarını kullanır', 3)], sohbet: (v) => `Şu iddiayı kaynaklarla doğrula: "${v.m}". İlk satırda kararı yaz (Doğru, Kısmen doğru, Yanlış ya da Kanıt yetersiz), sonra kanıtları ve iddianın nereden çıktığını anlat.`, mod: 'arastir' },
-  { id: 'haber', g: 'Günlük', ad: 'Haber özeti', ik: 'newspaper', ac: 'Son üç gün, kaynaklı', al: [ks('k', 'Konu', 'Türkiye, teknoloji, spor…')], ozel: haberArac },
-  { id: 'hava', g: 'Günlük', ad: 'Hava durumu', ik: 'cloud-sun', ac: '7 günlük tahmin', al: [ks('s', 'Şehir', 'İstanbul')], ozel: async (v, k) => { k.innerHTML = Kart.hava(await havaAl(v.s)); LS.set('sehir', v.s); }, ilk: () => LS.get('sehir') && { s: LS.get('sehir') } },
-  { id: 'kur', g: 'Günlük', ad: 'Döviz ve kripto', ik: 'coins', ac: 'Canlı çevirici', kur: kurArac },
+  { id: 'haber', g: 'Günlük', ad: 'Haber özeti', ik: 'newspaper', ac: 'Son üç gün, kaynaklı', al: [ks('k', 'Konu', 'Türkiye, teknoloji, spor…')], sayfada: (v) => `"${v.k}" konusunda son üç günün önemli haberlerini webde ara ve kaynaklarıyla özetle.`, ozel: haberArac },
+  { id: 'hava', g: 'Günlük', ad: 'Hava durumu', ik: 'cloud-sun', ac: '7 günlük tahmin', al: [ks('s', 'Şehir', 'İstanbul')], sayfada: (v) => `${v.s} için bugünün ve önümüzdeki günlerin hava durumunu webde ara, kısa bir tabloyla ver.`, ozel: async (v, k) => { k.innerHTML = Kart.hava(await havaAl(v.s)); LS.set('sehir', v.s); }, ilk: () => LS.get('sehir') && { s: LS.get('sehir') } },
+  { id: 'kur', g: 'Günlük', ad: 'Döviz ve kripto', ik: 'coins', ac: 'Canlı çevirici', agli: true, kur: kurArac },
   { id: 'tarif', g: 'Günlük', ad: 'Ne pişirsem?', ik: 'zap', ac: 'Evdekilerle tarif', al: [uz('m', 'Evde neler var?', 'Yumurta, domates, makarna', 3), sc('s', 'Süre', ['15 dakika', '30 dakika', 'Fark etmez'])], is: (v) => `Evdeki malzemeler: ${v.m}. Süre: ${v.s}. Yalnızca bunlar ve temel mutfak malzemeleriyle yapılabilecek 3 farklı yemek öner; ilkini ölçülü malzeme listesi ve adım adım tarifle yaz.` },
   { id: 'hesap', g: 'Günlük', ad: 'Hesap makinesi', ik: 'calculator', ac: 'Bilimsel, geçmişli', kur: hesapArac },
   { id: 'birim', g: 'Günlük', ad: 'Birim çevirici', ik: 'sliders-horizontal', ac: 'Uzunluk, ağırlık, sıcaklık…', kur: birimArac },
@@ -39,7 +39,7 @@ const ARACLAR = [
 
 const Araclar = {
   sayfa(k) {
-    const gr = [...new Set(ARACLAR.map((x) => x.g))]; k.innerHTML = `<div class="duz"><h1>Araçlar</h1><label class="ara-kutu">${ic('search')}<input type="search" placeholder="Araç ara" aria-label="Araç ara"></label>${gr.map((g) => `<section><h2>${g}</h2><div class="arac-izgara">${ARACLAR.filter((x) => x.g === g).map((x) => `<button data-t="${x.id}" data-ara="${esc(sade(x.ad + ' ' + x.ac))}">${ic(x.ik)}<b>${x.ad}</b><small>${x.ac}</small></button>`).join('')}</div></section>`).join('')}</div>`;
+    const L = ARACLAR.filter((x) => !(claudeModu() && x.agli)), gr = [...new Set(L.map((x) => x.g))]; k.innerHTML = `<div class="duz"><h1>Araçlar</h1><label class="ara-kutu">${ic('search')}<input type="search" placeholder="Araç ara" aria-label="Araç ara"></label>${gr.map((g) => `<section><h2>${g}</h2><div class="arac-izgara">${L.filter((x) => x.g === g).map((x) => `<button data-t="${x.id}" data-ara="${esc(sade(x.ad + ' ' + x.ac))}">${ic(x.ik)}<b>${x.ad}</b><small>${x.ac}</small></button>`).join('')}</div></section>`).join('')}</div>`;
     k.onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) this.calistir(b.dataset.t); }; $('input', k).oninput = (e) => { const q = sade(e.target.value); $$('[data-t]', k).forEach((b) => { b.hidden = !!q && !b.dataset.ara.includes(q); }); $$('section', k).forEach((s) => { s.hidden = !$('[data-t]:not([hidden])', s); }); };
   },
   calistir(id, ilk) {
@@ -49,13 +49,13 @@ const Araclar = {
     const v0 = ilk || x.ilk?.(); if (v0) for (const [a, d] of Object.entries(v0)) { const e = $('#t-' + a, k); if (e) e.value = d; } const f = $('form', k), o = $('.arac-cikti', k), b = $('.bt.ana', f); if (!v0) $('.gr', f)?.focus(); let c = null;
     f.onsubmit = async (e) => {
       e.preventDefault(); if (c) { c.abort(); return; } const v = {}; for (const a of x.al) { const g = $('#t-' + a.k, k); v[a.k] = a.t === 'secim' ? (g ? g.value : secili(k, 't-' + a.k)) : g.value.trim() || (a.t === 'metin' ? a.y.split(/[,…]/)[0] : ''); if (a.t === 'secim' && g) LS.set('sec.' + id + a.k, g.value); if (!v[a.k] && a.t === 'uzun' && a.k !== 'z') return g.focus(); }
-      if (!x.ozel && !bagliMotorlar().length) return Kurulum.ac(`${x.ad} için bir yapay zeka bağla.`); if (x.sohbet) { w.kapat(); Sohbet.yeni(); Sohbet.gonder(x.sohbet(v), { mod: x.mod || '' }); return; }
+      if (!x.ozel && !bagliMotorlar().length) return Kurulum.ac(`${x.ad} için bir yapay zeka bağla.`); const sor = claudeModu() && x.sayfada ? x.sayfada : x.sohbet; if (sor) { w.kapat(); Arayuz.git('sohbet'); Sohbet.yeni(); Sohbet.gonder(sor(v), { mod: x.mod || '' }); return; }
       c = new AbortController(); kes.signal.addEventListener('abort', () => c?.abort()); const eski = b.innerHTML; b.innerHTML = `${ic('square')}Durdur`; const s = (t) => { o.innerHTML = `<p class="bekliyor"><i></i>${esc(t)}</p>`; }; s('Hazırlanıyor'); Ses.cal('gonder');
       try {
         if (x.ozel) await x.ozel(v, o, c.signal); else { await x.on?.(v, s); if (x.json) { const j = await Zeka.sor(x.json(v), { json: true, duzey: 'dengeli', signal: c.signal, sicaklik: 0.9 }); if (!j) throw new Error('Yanıt okunamadı, tekrar dene.'); x.ciz(j, o); } else await this.akit(x.is(v), o, c.signal, { dil: x.dinle && v[x.dinle] }); }
         Ses.cal('geldi');
       } catch (h) { const y = hataYorumla(h); if (y.tur !== 'iptal') { o.innerHTML = `<div class="hata-kart">${ic('circle-alert')}<p></p></div>`; $('p', o).textContent = y.message; } else if ($('.bekliyor', o)) o.innerHTML = ''; } c = null; b.innerHTML = eski; o.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-    }; if (ilk || (v0 && x.id === 'hava')) f.requestSubmit();
+    }; if (ilk || (v0 && x.id === 'hava' && !claudeModu())) f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   },
   // Yanıtı canlı yazar, altına kopyala, dinle ve sohbette sürdür düğmeleri koyar
   async akit(istem, o, signal, { dil } = {}) {

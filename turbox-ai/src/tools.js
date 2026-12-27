@@ -27,6 +27,7 @@ const Web = {
     return (j.results || []).map((x) => { const w = []; for (const [k, p] of Object.entries(x.abstract_inverted_index || {})) for (const i of p) w[i] = k; return { baslik: `${x.title} (${x.publication_year})`, url: x.doi || x.id, alinti: `${(x.authorships || []).slice(0, 3).map((a) => a.author.display_name).join(', ')}. ${x.cited_by_count} atıf. ${w.join(' ').slice(0, 700)}` }; });
   },
   async oku(url, signal, n = 9000) {
+    if (claudeModu()) throw new ZekaHata('ag', 'Bu sayfada başka siteler açılamaz.');
     const u = guvenliUrl(url); if (!/^https?:/i.test(u)) throw new Error('Geçersiz adres');
     const v = await this.vikiTam(u, signal).catch(() => null); if (v) return v.slice(0, n);
     const r = await getir('https://r.jina.ai/' + u, { signal }, 35000); if (!r.ok) throw await yanitHata(r);
@@ -34,6 +35,7 @@ const Web = {
   },
   // Birkaç kaynağı aynı anda tarar; biri çökse de ötekiler sonuç verir
   async ara(s, { signal, derin } = {}) {
+    if (claudeModu()) { const r = await zamanAsimi(MotorArama.claude(s, signal), 140000, 'Arama'); return { metin: r.metin, kaynaklar: r.kaynaklar.slice(0, 14) }; }
     const m = bagliMotorlar().find((x) => MotorArama[x] && (soguma.get('ara' + x) || 0) < Date.now());
     const is = [
       m ? zamanAsimi(MotorArama[m](s, signal), 45000, 'Arama').catch((e) => { const h = hataYorumla(e); if (/kota|bakiye|anahtar|istek|model/.test(h.tur)) soguma.set('ara' + m, Date.now() + 180e3); return null; }) : null,
@@ -69,7 +71,7 @@ async function kurAl(baz, hedef, miktar = 1, signal) {
 // Hesap makinesi: eval yok, küçük bir çözümleyici
 // kul: elle yazılan işlem (1.500 bin beş yüzdür, 200+%15 zamdır). derece: sin, cos, tan derece alır
 function hesapla(ifade, { kul, derece } = {}) {
-  let s = String(ifade).toLowerCase(); if (kul) s = s.replace(/(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?![\d.])/g, (x) => x.replace(/\./g, '')).replace(/(\d),(?=\d)/g, '$1.');
+  let s = String(ifade).toLowerCase(); if (kul) s = s.replace(/(^|[^\d.,])([1-9]\d{0,2}(?:\.\d{3})+)(?![\d.])/g, (_, a, x) => a + x.replace(/\./g, '')).replace(/(\d),(?=\d)/g, '$1.');
   s = s.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/\*\*/g, '^').replace(/(\d)\s+(?=\d)/g, '$1').replace(/√/g, 'sqrt');
   if (/\d,\d/.test(s) && !/(min|max|pow)\(/.test(s)) s = s.replace(/\.(?=\d{3}(\D|$))/g, '').replace(/,/g, '.');
   const t = s.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[a-zπ]+\d*|[-+*/^%!(),°]/g) || []; if (t.join('') !== s.replace(/\s/g, '')) throw new Error('İfade anlaşılmadı');
@@ -142,4 +144,4 @@ const ARAC = {
   hatirlatici_kur: { ik: 'timer', ad: (a) => `Hatırlatıcı: ${a.dakika} dk`, ac: 'Bu sayfa açıkken çalan hatırlatıcı kurar.', pr: p({ dakika: { type: 'number', description: 'Kaç dakika sonra' }, metin: 'Hatırlatma metni' }), async f(a) { const x = Hatirlat.ekle(sinir(+a.dakika || 1, 0.1, 43200), a.metin); return `${tarihYaz(x.ts)} için kuruldu. Sayfa açık kalmalı.`; } },
   not_ekle: { ik: 'notebook-pen', ad: () => 'Not eklendi', ac: 'Kullanıcının not defterine yazar.', pr: p({ metin: 'Not' }), async f(a) { Notlar.ekle(a.metin); return 'Eklendi.'; } },
 };
-const aracListesi = () => Object.entries(ARAC).filter(([k]) => A.hafizaAcik || !/^hafiza/.test(k)).map(([name, v]) => ({ type: 'function', function: { name, description: v.ac, parameters: v.pr } }));
+const aracListesi = () => Object.entries(ARAC).filter(([k]) => (A.hafizaAcik || !/^hafiza/.test(k)) && !(claudeModu() && AGSIZ_ARAC.test(k))).map(([name, v]) => ({ type: 'function', function: { name, description: v.ac, parameters: v.pr } }));

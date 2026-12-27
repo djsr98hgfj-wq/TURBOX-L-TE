@@ -27,11 +27,13 @@ async function basla() {
   document.body.classList.add('hazir'); $('#yan').inert = false;
 
   if (!YEREL && LS.get('puter')) Puter.yukle().then(() => Olay.emit('motor')).catch(() => {}); if (!A.kurulum && !bagliMotorlar().length) setTimeout(() => { if (!Pencere.yigin.length && !SesliMod.k) Kurulum.ac(); }, 1400);
-  try { navigator.storage?.persist?.(); } catch { /* yok say */ }
+  try { navigator.storage?.persist?.()?.catch(() => {}); } catch { /* yok say */ }
+  // Model listesini önden al: ilk yanıt hızlanır, internet kapalıysa da hemen anlaşılır
+  if (SAYFADA) ClaudeKopru.bas(); else if (hazirMi('hazir')) Katalog.al('hazir').catch(() => {});
 }
 // iPhone ana ekranı için simge: dosyada resim taşımadan çizilir
 (() => { try { const c = document.createElement('canvas'); c.width = c.height = 180; const x = c.getContext('2d'); x.fillStyle = '#120f0e'; x.fillRect(0, 0, 180, 180); const g = x.createLinearGradient(40, 40, 140, 140); g.addColorStop(0, '#f7efe4'); g.addColorStop(0.35, '#cfeae3'); g.addColorStop(0.65, '#f3d3df'); g.addColorStop(1, '#d5dff7'); x.fillStyle = g; x.translate(90, 90); for (let i = 0; i < 2; i++) { x.fillRect(-42, -42, 84, 84); x.rotate(Math.PI / 4); } x.fillStyle = '#39c2b5'; x.beginPath(); x.arc(0, 0, 24, 0, 7); x.fill(); const l = document.createElement('link'); l.rel = 'apple-touch-icon'; l.href = c.toDataURL('image/png'); document.head.append(l); } catch { /* simge şart değil */ } })();
 addEventListener('error', (e) => { if (e.message && !/ResizeObserver/.test(e.message)) console.error('Beklenmeyen hata', e.message, e.lineno); });
 // Testler ve meraklılar için
-window.TZ = { A, DB, Sohbet, Arayuz, Ayarlar, Kurulum, Baglan, Zeka, Katalog, Puter, Web, Tekrar, Beste, Film, Gorsel, Video, Atolye, Muzik, Araclar, ARACLAR, SesliMod, Konus, Dinle, Kure, Ses, Hafiza, Notlar, Hatirlat, Galeri, Medya, Ekler, Palet, Istemler, md, duzMetin, hesapla, kumHavuzu, qrYap, sade, soguma, ayarKaydet, bagliMotorlar, jsonBul, dusunceAyir, TEMA, temaUygula, Pencere };
+window.TZ = { indir, ClaudeKopru, zipYap, svgResim, Kisit, A, DB, Sohbet, Arayuz, Ayarlar, Kurulum, Baglan, Zeka, Katalog, Puter, Web, Tekrar, Beste, Film, Gorsel, Video, Atolye, Muzik, Araclar, ARACLAR, SesliMod, Konus, Dinle, Kure, Ses, Hafiza, Notlar, Hatirlat, Galeri, Medya, Ekler, Palet, Istemler, md, duzMetin, hesapla, kumHavuzu, qrYap, sade, soguma, ayarKaydet, bagliMotorlar, jsonBul, dusunceAyir, TEMA, temaUygula, Pencere };
 basla().catch((e) => { console.error(e); document.body.classList.add('hazir'); bildir('Uygulama tam açılamadı: ' + e.message, 'hata', 9000); });

@@ -210,3 +210,6 @@ article{min-width:0;animation:belir .35s var(--gecis)}@keyframes belir{from{opac
 /* Hareketi azalt */
 .sakin *,.sakin *::before,.sakin *::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
 @media print{#yan,#ust,#alt,.ara{display:none}body,#akis,#uyg{overflow:visible;height:auto}}
+
+.motor+.soluk{margin-top:14px}
+.sesli-form{display:flex;gap:8px;width:min(440px,calc(100% - 32px));margin:0 auto 14px}.sesli-form[hidden]{display:none}.sesli-form .gr{flex:1;min-width:0;font-size:16px}

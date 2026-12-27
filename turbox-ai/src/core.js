@@ -8,6 +8,16 @@ const sinir = (v, a, b) => Math.min(b, Math.max(a, v));
 const sec = (dizi) => dizi[Math.floor(Math.random() * dizi.length)];
 const karistir = (dizi) => { const d = [...dizi]; for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; } return d; };
 const ic = (ad, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IKON[ad] || ''}</svg>`;
+// Uygulama önizleme pencerelerinde (kum havuzlu çerçeve) form göndermek yasaktır: düğmeler sessizce ölürdü.
+// Gerçek gönderim hiç kullanılmaz, submit olayı elle ateşlenir. Formdaki Enter da aynı tıklamayı üretir
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('button,input[type=submit]'); if (!b || b.type !== 'submit' || !b.form || b.disabled || e.defaultPrevented) return;
+  e.preventDefault(); if (b.form.reportValidity()) b.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+});
+// İçerik güvenliği kuralı interneti kapatmışsa bunu bağlantı hatasından ayır
+const Kisit = { ag: false };
+document.addEventListener('securitypolicyviolation', (e) => { if (/connect-src|default-src/.test(e.effectiveDirective || e.violatedDirective) && !Kisit.ag) { Kisit.ag = true; Olay.emit('motor'); } });
+const KISIT_YAZI = 'Bu önizleme penceresi internete çıkamıyor, yapay zeka burada çalışmaz.';
 const YEREL = location.protocol === 'file:' || location.origin === 'null' || location.protocol === 'content:';
 const AZ_HAREKET = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -111,7 +121,7 @@ async function gorselKucult(blob, enb = 1280, kalite = 0.86) {
 function gorselYukle(src, capraz) { return new Promise((ok, no) => { const im = new Image(); if (capraz) im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = () => no(new Error('Görsel yüklenemedi')); im.src = src; }); }
 
 function indir(icerik, ad, tur = 'text/plain;charset=utf-8') {
-  const b = icerik instanceof Blob ? icerik : new Blob([icerik], { type: tur });
+  const b = icerik instanceof Blob ? icerik : new Blob([icerik], { type: tur }); if (SAYFADA) return ClaudeKopru.indir(b, ad);
   const u = URL.createObjectURL(b);
   const a = document.createElement('a'); a.href = u; a.download = ad; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
@@ -150,7 +160,8 @@ const Pencere = {
     p.addEventListener('pointerdown', (e) => { if (e.target === p) kapat(); });
     $('[data-kapat]', p).onclick = kapat;
     document.body.append(p); this.yigin.push({ p, kapat }); Ses.cal('ac');
-    setTimeout(() => { const h = $('[autofocus]', p); if (h) h.focus(); }, 60);
+    // Kullanıcı bu arada başka bir kutuya geçtiyse ya da pencere kapandıysa odağı çalma
+    setTimeout(() => { const h = $('[autofocus]', p); if (h && !p.dataset.k && !(p.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) h.focus(); }, 60);
     return { kok: p, alan, kapat };
   },
   ustKapat() { const u = this.yigin.at(-1); if (u) { u.kapat(); return true; } return false; },

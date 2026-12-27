@@ -2,6 +2,7 @@
 // Hepsi tarayıcıdan doğrudan çağrılır; bu uygulamanın kendi sunucusu yoktur, anahtarlar yalnızca bu cihazda durur.
 const HORDE_ANON = '0000000000';
 const MOTOR = {
+  claude: { ad: 'Claude', kisa: 'Bu sayfada anahtarsız çalışır. Araştırır, görsel okur, çizer.', anahtarsiz: true },
   puter: { ad: 'Puter', kisa: 'Ücretsiz hesapla giriş. Sohbet, görsel, video ve doğal ses.', anahtarsiz: true },
   gemini: { ad: 'Google Gemini', kisa: 'Ücretsiz anahtar. Çok zeki, Google aramalı, fotoğraf görür.', taban: 'https://generativelanguage.googleapis.com/v1beta/openai', al: 'https://aistudio.google.com/apikey', ornek: 'AIza…' },
   groq: { ad: 'Groq', kisa: 'Ücretsiz anahtar. Çok hızlı yanıt, konuşma tanıma.', taban: 'https://api.groq.com/openai/v1', al: 'https://console.groq.com/keys', ornek: 'gsk_…' },
@@ -11,7 +12,7 @@ const MOTOR = {
   hazir: { ad: 'Hazır mod', kisa: 'Anahtarsız ve hesapsız, hemen çalışır. Günde 100 yanıt, 45 saniyede bir görsel.', taban: 'https://text.pollinations.ai', uc: '/openai', anahtarsiz: true },
   horde: { ad: 'Topluluk ağı', kisa: 'Anahtarsız ve hesapsız. Gönüllü bilgisayarlarda çalışır: yavaştır.', taban: 'https://oai.aihorde.net/v1', anahtarsiz: true },
 };
-const MOTOR_SIRA = ['puter', 'gemini', 'groq', 'openrouter', 'pollinations', 'ozel', 'hazir', 'horde'];
+const MOTOR_SIRA = ['claude', 'puter', 'gemini', 'groq', 'openrouter', 'pollinations', 'ozel', 'hazir', 'horde'];
 
 class ZekaHata extends Error { constructor(tur, m, durum) { super(m); this.tur = tur; this.durum = durum; } }
 const HATA_YAZI = {
@@ -31,7 +32,7 @@ function hataYorumla(e) {
   const k = String(ic0.code || ic0.error || ''); const d = +(ic0.status || ic0.durum || 0);
   if (/auth_window_closed|popup_blocked|unsupported_origin/.test(k)) return new ZekaHata('anahtar', k === 'popup_blocked' ? 'Tarayıcı giriş penceresini engelledi. Açılır pencerelere izin ver.' : k === 'unsupported_origin' ? 'Puter bu dosyada çalışmaz: sayfa bir web adresinden açılmalı.' : 'Giriş penceresi kapatıldı.');
   if (/insufficient_funds|usage.?limit/i.test(k + m) || d === 402) return new ZekaHata('bakiye', HATA_YAZI.bakiye, 402);
-  if (e instanceof TypeError || /network_error|failed to fetch|load failed/i.test(k + m)) return new ZekaHata('ag', HATA_YAZI.ag);
+  if (e instanceof TypeError || /network_error|failed to fetch|load failed/i.test(k + m)) return new ZekaHata('ag', claudeModu() ? 'Bu sayfa dış sitelere çıkamıyor. Bu özellik indirdiğin index.html dosyasında çalışır.' : HATA_YAZI.ag);
   return durumHata(d, m);
 }
 function durumHata(d, m) {
@@ -78,7 +79,7 @@ const Puter = {
 
 const anahtar = (id) => (id === 'horde' ? (A.anahtar.horde || HORDE_ANON) : (A.anahtar[id] || ''));
 const taban = (id) => (id === 'ozel' ? (A.ozelTaban || '').replace(/\/+$/, '') : MOTOR[id].taban);
-const hazirMi = (id) => (id === 'puter' ? Puter.girisli() : id === 'ozel' ? !!A.ozelTaban : id === 'horde' ? !!A.hordeAcik : id === 'hazir' ? !!A.hazirAcik : !!anahtar(id));
+const hazirMi = (id) => (claudeModu() || id === 'claude' ? id === 'claude' && claudeModu() : id === 'puter' ? Puter.girisli() : id === 'ozel' ? !!A.ozelTaban : id === 'horde' ? !!A.hordeAcik : id === 'hazir' ? !!A.hazirAcik : !!anahtar(id));
 const yalnizHazir = () => { const b = bagliMotorlar(); return b[0] === 'hazir'; };
 const bagliMotorlar = () => MOTOR_SIRA.filter(hazirMi);
 
@@ -96,6 +97,7 @@ const Katalog = {
     return l;
   },
   async cek(id) {
+    if (id === 'claude') { await ClaudeKopru.bas(); const s = ClaudeKopru.sinir; return Object.entries(DUZEY).map(([k, [ad]]) => ({ id: k, ad: 'Claude, ' + ad.toLocaleLowerCase('tr'), gorur: !!s.images, arac: !!s.tools, baglam: 0 })); }
     if (id === 'puter') {
       const p = await Puter.yukle(); const l = await p.ai.listModels();
       return l.map((m) => ({ id: m.id, ad: m.name || m.id, saglayan: m.provider, takma: [m.puterId, ...(m.aliases || [])].filter(Boolean).slice(0, 8), gorur: m.modalities ? (m.modalities.input || []).includes('image') : true, arac: m.tool_call !== false, baglam: m.context || 0 }));
@@ -119,6 +121,7 @@ const Katalog = {
 
 // Düzeye göre en iyi modeller. Liste canlı çekildiği için yeni çıkan modeller kendiliğinden seçilir
 async function adaylar(id, duzey) {
+  if (id === 'claude') return [duzey in DUZEY ? duzey : 'dengeli'];
   const secili = A.model[id]; const l = await Katalog.al(id).catch((e) => { if (e.tur === 'anahtar') throw e; return []; });
   if (secili && (!l.length || l.some((m) => m.id === secili))) return [secili];
   const sohbet = l.filter((m) => m.sohbet !== false && !/whisper|tts|guard|embed|moderat|rerank|orpheus|allam|decision|safeguard|midijourney/i.test(m.id));
@@ -222,6 +225,7 @@ async function oaiCagri(id, model, ist, cb) {
 const Zeka = {
   son: null,
   async yollar({ duzey = A.duzey, motor, model, gorsel } = {}) {
+    await ClaudeKopru.bas();
     if (motor && model) return [{ motor, model }];
     let m = bagliMotorlar(); if (!m.length) throw new ZekaHata('bagsiz', HATA_YAZI.bagsiz);
     const ilk = motor || (A.motor !== 'oto' && m.includes(A.motor) ? A.motor : null);
@@ -245,7 +249,7 @@ const Zeka = {
       let geldi = false; const c = { metin: (t) => { geldi = true; cb.metin?.(t); }, dusunce: cb.dusunce };
       cb.yol?.(y, i);
       try {
-        const s = y.motor === 'puter' ? await puterCagri(y.model, ist, c) : await oaiCagri(y.motor, y.model, ist, c);
+        const s = y.motor === 'claude' ? await claudeCagri(y.model, ist, { ...c, sil: () => { geldi = false; cb.sil?.(); } }) : y.motor === 'puter' ? await puterCagri(y.model, ist, c) : await oaiCagri(y.motor, y.model, ist, c);
         if (!s.metin.trim() && !s.cagrilar.length) throw new ZekaHata('sunucu', 'Model boş yanıt verdi.');
         this.son = y; Istat.ekle('yanit'); return { ...s, ...y };
       } catch (h) {
@@ -259,9 +263,9 @@ const Zeka = {
     }
     throw son;
   },
-  async sor(soru, { sistem, duzey = 'hizli', signal, enCok, sicaklik, json, gorseller, caba, motor, model } = {}) {
+  async sor(soru, { sistem, duzey = 'hizli', signal, enCok, sicaklik, json, gorseller, caba, motor, model, ufak } = {}) {
     const ic1 = gorseller?.length ? [{ type: 'text', text: soru }, ...gorseller.map((u) => ({ type: 'image_url', image_url: { url: u } }))] : soru;
-    const r = await this.akis({ mesajlar: [...(sistem ? [{ role: 'system', content: sistem }] : []), { role: 'user', content: ic1 }], duzey, signal, enCok, sicaklik, caba, motor, model, gorsel: !!gorseller?.length });
+    const r = await this.akis({ mesajlar: [...(sistem ? [{ role: 'system', content: sistem }] : []), { role: 'user', content: ic1 }], duzey, signal, enCok, sicaklik, caba, motor, model, ufak, gorsel: !!gorseller?.length });
     const t = dusunceAyir(r.metin).metin;
     if (!json) return t;
     const j = jsonBul(t); if (j) return j;
@@ -378,11 +382,12 @@ const VideoMotor = {
   },
 };
 async function medyaUret(tur, ist) {
+  await ClaudeKopru.bas();
   const M = tur === 'video' ? VideoMotor : GorselMotor; const sec1 = tur === 'video' ? A.videoMotor : A.gorselMotor;
-  const sira = tur === 'video' ? ['puter', 'pollinations'] : ['puter', 'pollinations', 'gemini', 'hazir', 'horde'];
+  const sira = tur === 'video' ? ['puter', 'pollinations'] : claudeModu() ? ['claude'] : ['puter', 'pollinations', 'gemini', 'hazir', 'horde'];
   let l = sira.filter((id) => (id === 'horde' ? A.hordeAcik || !ist.kaynak : hazirMi(id) && !(id === 'hazir' && ist.kaynak)) && (soguma.get(tur + id) || 0) < Date.now());
-  if (sec1 !== 'oto' && M[sec1] && (sec1 === 'horde' || hazirMi(sec1)) && !(sec1 === 'hazir' && ist.kaynak)) l = [sec1, ...(A.kesintisiz ? l.filter((x) => x !== sec1) : [])];
-  if (!l.length) throw new ZekaHata('bagsiz', tur === 'video' ? 'Yapay zeka videosu için Puter ya da Pollinations bağlanmalı. Film yapımcısı ise bağlantısız da çalışır.' : HATA_YAZI.bagsiz);
+  if (!claudeModu() && sec1 !== 'oto' && M[sec1] && (sec1 === 'horde' || hazirMi(sec1)) && !(sec1 === 'hazir' && ist.kaynak)) l = [sec1, ...(A.kesintisiz ? l.filter((x) => x !== sec1) : [])];
+  if (!l.length) throw new ZekaHata('bagsiz', tur === 'video' ? claudeModu() ? 'Yapay zeka videosu bu sayfada yok. Film sekmesi burada da çalışır.' : 'Yapay zeka videosu için Puter ya da Pollinations bağlanmalı. Film yapımcısı ise bağlantısız da çalışır.' : HATA_YAZI.bagsiz);
   let son;
   for (const id of l) {
     ist.ilerle?.(`${MOTOR[id].ad} ile hazırlanıyor`);
