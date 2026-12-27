@@ -419,7 +419,7 @@ const LS = {
 
 const VARSAYILAN = {
   tema: 'abanoz', vurgu: '', yazi: 1, hareket: true, efekt: 0.5, titresim: true,
-  motor: 'oto', model: {}, anahtar: {}, ozelTaban: '', hazirAcik: true, hordeAcik: false, kesintisiz: true,
+  motor: 'oto', model: {}, anahtar: {}, ozelTaban: '', hazirAcik: true, hordeAcik: false, yedekAg: true, kesintisiz: true,
   duzey: 'dengeli', sicaklik: 0.8, uzunluk: 'oto', kisilik: 'zeka', ozelTalimat: '', isim: '', dil: 'oto',
   kalkan: true, araclar: true, hafizaAcik: true, oneriler: true,
   sesKaynak: 'oto', sesAd: '', sesHiz: 1, sesTon: 1, dinlemeDil: 'tr-TR', otoOku: false, surekli: true, altyazi: true,
@@ -876,7 +876,9 @@ const MOTOR = {
 };
 const MOTOR_SIRA = ['claude', 'puter', 'gemini', 'groq', 'openrouter', 'pollinations', 'ozel', 'hazir', 'horde'];
 
-class ZekaHata extends Error { constructor(tur, m, durum) { super(m); this.tur = tur; this.durum = durum; } }
+class ZekaHata extends Error { constructor(tur, m, durum) { super(m); this.tur = tur; this.durum = durum; }
+  // Ekran görüntüsünden nedeni anlaşılsın diye hata kartında gösterilir
+  get kod() { return [this.motor, this.ic || this.tur, this.durum].filter(Boolean).join('-'); } }
 const HATA_YAZI = {
   anahtar: 'Anahtar geçersiz ya da yetkisiz. Ayarlar > Bağlantılar bölümünden kontrol et.',
   kota: 'Ücretsiz sınır doldu. Biraz bekle ya da başka bir motor bağla.',
@@ -944,6 +946,10 @@ const taban = (id) => (id === 'ozel' ? (A.ozelTaban || '').replace(/\/+$/, '') :
 const hazirMi = (id) => (claudeModu() || id === 'claude' ? id === 'claude' && claudeModu() : id === 'puter' ? Puter.girisli() : id === 'ozel' ? !!A.ozelTaban : id === 'horde' ? !!A.hordeAcik : id === 'hazir' ? !!A.hazirAcik : !!anahtar(id));
 const yalnizHazir = () => { const b = bagliMotorlar(); return b[0] === 'hazir'; };
 const bagliMotorlar = () => MOTOR_SIRA.filter(hazirMi);
+// Bağlı motorların hiçbiri yanıt veremezse topluluk ağı kendiliğinden devralır. Oraya ad ve hafıza gönderilmez
+const yedekVar = () => A.yedekAg && !A.hordeAcik && !Kisit.ag && !claudeModu() && (A.kesintisiz || yalnizHazir()) && bagliMotorlar().length > 0;
+const hazirDolu = () => yalnizHazir() && (soguma.get('hazir') || 0) > Date.now();
+const HORDE_DEVIR = 'Topluluk ağı yanıtlıyor';
 
 // ---------- Model listeleri ----------
 const boyut = (id) => { const m = [...String(id).matchAll(/(?:^|[^\d.])(\d+(?:\.\d+)?)\s*b(?![a-z])/gi)].map((x) => +x[1]); return m.length ? Math.max(...m) : 0; };
@@ -1070,6 +1076,7 @@ async function oaiCagri(id, model, ist, cb) {
     for await (const j of olaylar(r)) {
       if (ist.signal?.aborted) throw new ZekaHata('iptal', 'Durduruldu');
       if (j.error) throw durumHata(+j.error.code || +j.error.status || 500, String(j.error.message || 'Servis hatası'));
+      if (j.choices?.[0]?.finish_reason === 'length') s.kesik = true;
       const d = j.choices?.[0]?.delta; if (!d) continue;
       const du = d.reasoning_content || (typeof d.reasoning === 'string' ? d.reasoning : ''); if (du) { s.dusunce += du; cb.dusunce?.(du); }
       const t = metinAl(d.content); if (t) { s.metin += t; cb.metin?.(t); }
@@ -1089,6 +1096,7 @@ const Zeka = {
   async yollar({ duzey = A.duzey, motor, model, gorsel } = {}) {
     await ClaudeKopru.bas();
     if (motor && model) return [{ motor, model }];
+    if (!motor && hazirDolu() && yedekVar()) motor = 'horde';
     let m = bagliMotorlar(); if (!m.length) throw new ZekaHata('bagsiz', HATA_YAZI.bagsiz);
     const ilk = motor || (A.motor !== 'oto' && m.includes(A.motor) ? A.motor : null);
     if (ilk) m = A.kesintisiz && !motor ? [ilk, ...m.filter((x) => x !== ilk)] : [ilk];
@@ -1115,7 +1123,7 @@ const Zeka = {
         if (!s.metin.trim() && !s.cagrilar.length) throw new ZekaHata('sunucu', 'Model boş yanıt verdi.');
         this.son = y; Istat.ekle('yanit'); return { ...s, ...y };
       } catch (h) {
-        const e = hataYorumla(h); if (e.tur === 'iptal') throw e; son = e;
+        const e = hataYorumla(h); if (e.tur === 'iptal') throw e; son = e; e.motor = y.motor;
         const k = y.motor + '|' + y.model, t = Date.now();
         if (e.tur === 'kota') soguma.set(e.bekle > 120 ? y.motor : k, t + (e.bekle || 60) * 1000); else if (e.tur === 'model') { soguma.set(k, t + 3600e3); delete Katalog.c[y.motor]; LS.del('katalog.' + y.motor); } else if (e.tur === 'bakiye') soguma.set(k, t + 600e3); else if (e.tur === 'anahtar') soguma.set(y.motor, t + 30e3); else if (e.tur === 'sunucu') soguma.set(k, t + 20e3);
         console.warn('Motor hatası', k, e.tur, e.message);
@@ -1123,6 +1131,7 @@ const Zeka = {
         if (i < yol.length - 1) cb.gecis?.(y, yol[i + 1], e);
       }
     }
+    if (ist.yedek !== false && !ist.motor && yol[0].motor !== 'horde' && yedekVar()) try { return await this.akis({ ...ist, motor: 'horde', araclar: undefined }, cb); } catch (h) { if (h.tur === 'iptal' || h.yarim) throw h; }
     throw son;
   },
   async sor(soru, { sistem, duzey = 'hizli', signal, enCok, sicaklik, json, gorseller, caba, motor, model, ufak } = {}) {
@@ -1273,10 +1282,10 @@ const CLAUDE_HATA = {
 };
 function claudeHata(e) {
   if (e instanceof ZekaHata) return e; const k = e?.code; if (k === 'cancelled') return new ZekaHata('iptal', 'Durduruldu');
-  if (k === 'rate_limited') return new ZekaHata('kota', e.reason === 'usage_limit' ? 'Claude kullanım hakkın şimdilik doldu. Hakkın yenilenince sürdürebilirsin.' : 'Art arda çok soru gitti. Biraz bekleyip tekrar dene.');
-  if (/^(not_declared|capability_|tools_un|images_un|web_search_un)/.test(k)) return new ZekaHata('izin', 'Claude bu görünümde kullanılamıyor. Sayfayı Claude içinde yeniden aç.');
-  const h = CLAUDE_HATA[k]; if (!h) console.error('Claude', k, e?.message || e);
-  return h ? new ZekaHata(h[0], h[1]) : new ZekaHata('sunucu', "Claude'a ulaşılamadı. Birazdan tekrar dene.");
+  if (k === 'rate_limited') return Object.assign(new ZekaHata('kota', e.reason === 'usage_limit' ? 'Claude kullanım hakkın şimdilik doldu. Hakkın yenilenince sürdürebilirsin.' : 'Art arda çok soru gitti. Biraz bekleyip tekrar dene.'), { ic: k });
+  if (/^(not_declared|capability_|tools_un|images_un|web_search_un)/.test(k)) return Object.assign(new ZekaHata('izin', 'Claude bu görünümde kullanılamıyor. Sayfayı Claude içinde yeniden aç.'), { ic: k });
+  const h = CLAUDE_HATA[k]; if (!h) console.warn('Claude', k, e?.message || e);
+  const y = h ? new ZekaHata(h[0], h[1]) : new ZekaHata('sunucu', k === 'invalid_request' ? 'Claude bu isteği kabul etmedi. Tekrar dene düğmesi soruyu daha yalın biçimde gönderir.' : "Claude'a ulaşılamadı. Birazdan tekrar dene."); y.ic = k || 'bilinmiyor'; return y;
 }
 const ClaudeKopru = {
   f: null, sinir: {}, bitti: false, soz: null,
@@ -1325,7 +1334,12 @@ async function claudeCagri(model, ist, cb) {
   if (g.length) o.images = g.slice(-K.sinir.images.maxCount);
   if (ist.webde) o.webSearch = true;
   else if (ist.araclar?.length && ist.calistir && K.sinir.tools) o.tools = ist.araclar.slice(0, K.sinir.tools.maxCount).map(({ function: f }) => ({ name: f.name, description: f.description.slice(0, 900), inputSchema: f.parameters, execute: (a, b) => ist.calistir(f.name, a || {}, b?.signal) }));
-  try { const r = await K.f(t, o); return { metin: r.text, dusunce: '', cagrilar: [], kesik: !!r.truncated, kaynaklar: r.sources || [] }; } catch (e) { if (e?.code === 'refused') cb.sil?.(); throw claudeHata(e); }
+  try { const r = await K.f(t, o); return { metin: r.text, dusunce: '', cagrilar: [], kesik: !!r.truncated, kaynaklar: r.sources || [] }; } catch (e) {
+    if (e?.code === 'refused') cb.sil?.();
+    // Araçlı istek kabul edilmediyse kullanıcının bir sonraki denemesi araçsız gider
+    if (o.tools && /^(invalid_request|tools_unavailable|upstream_error)$/.test(e?.code)) K.yalin = true;
+    throw claudeHata(e);
+  }
 }
 MotorArama.claude = async (s, signal) => {
   if (!ClaudeKopru.sinir.webSearch) throw new ZekaHata('model', 'Bu görünümde web araması kapalı.');
@@ -1504,7 +1518,7 @@ const ARAC = {
   hatirlatici_kur: { ik: 'timer', ad: (a) => `Hatırlatıcı: ${a.dakika} dk`, ac: 'Bu sayfa açıkken çalan hatırlatıcı kurar.', pr: p({ dakika: { type: 'number', description: 'Kaç dakika sonra' }, metin: 'Hatırlatma metni' }), async f(a) { const x = Hatirlat.ekle(sinir(+a.dakika || 1, 0.1, 43200), a.metin); return `${tarihYaz(x.ts)} için kuruldu. Sayfa açık kalmalı.`; } },
   not_ekle: { ik: 'notebook-pen', ad: () => 'Not eklendi', ac: 'Kullanıcının not defterine yazar.', pr: p({ metin: 'Not' }), async f(a) { Notlar.ekle(a.metin); return 'Eklendi.'; } },
 };
-const aracListesi = () => Object.entries(ARAC).filter(([k]) => (A.hafizaAcik || !/^hafiza/.test(k)) && !(claudeModu() && AGSIZ_ARAC.test(k))).map(([name, v]) => ({ type: 'function', function: { name, description: v.ac, parameters: v.pr } }));
+const aracListesi = () => Object.entries(ARAC).filter(([k]) => (A.hafizaAcik || !/^hafiza/.test(k)) && !(claudeModu() && (AGSIZ_ARAC.test(k) || (k === 'web_ara' && !ClaudeKopru.sinir.webSearch)))).map(([name, v]) => ({ type: 'function', function: { name, description: v.ac, parameters: v.pr } }));
 
 // ---------- Beyin: kişilikler, sistem yönergesi, tekrar kalkanı, ajan döngüsü, araştırma ve konsey ----------
 const KISILIK = {
@@ -1529,14 +1543,14 @@ const Tekrar = {
   bul(metin, m) { let e = 0; for (const x of m.filter((y) => y.rol === 'zeka' && y.metin).slice(-10)) e = Math.max(e, this.benzer(metin, x.metin)); return e; },
 };
 
-function sistemYonerge(s, { ses, ek } = {}) {
+function sistemYonerge(s, { ses, ek, dar } = {}) {
   const k = KISILIK[A.kisilik] || KISILIK.zeka; const n = new Date();
   const u = { kisa: 'Kısa yaz: birkaç cümle.', oto: 'Uzunluğu soruya göre ayarla: basit soruya kısa, karmaşık işe eksiksiz yanıt.', uzun: 'Kapsamlı ve ayrıntılı yaz.' }[A.uzunluk];
   const a = A.kalkan ? Tekrar.acilislar(s.mesajlar) : [];
   return [
-    `Sen TURBOX Zekâ'sın: gerçek zamanlı araçları olan bir yapay zeka yardımcısısın. ${k.t || ''}`,
-    `Şu an: ${n.toLocaleString('tr-TR', { dateStyle: 'full', timeStyle: 'short' })}, ${Intl.DateTimeFormat().resolvedOptions().timeZone}. Eğitim verin bu tarihten eskidir; güncel olabilecek her şeyi araçlarla doğrula.`,
-    A.isim && `Kullanıcının adı ${A.isim}. Adını ara sıra kullan.`,
+    `Sen TURBOX Zekâ'sın: ${dar ? '' : 'gerçek zamanlı araçları olan '}bir yapay zeka yardımcısısın. ${k.t || ''}`,
+    `Şu an: ${n.toLocaleString('tr-TR', { dateStyle: 'full', timeStyle: 'short' })}, ${Intl.DateTimeFormat().resolvedOptions().timeZone}. Eğitim verin bu tarihten eskidir; ${dar ? 'güncel bilgiyi uydurma, emin değilsen söyle.' : 'güncel olabilecek her şeyi araçlarla doğrula.'}`,
+    A.isim && !dar && `Kullanıcının adı ${A.isim}. Adını ara sıra kullan.`,
     A.dil === 'oto' ? 'Kullanıcı hangi dilde yazıyorsa o dilde, doğal ve düzgün yaz.' : `Her zaman şu dilde yaz: ${A.dil}.`,
     `Yanıt kuralları:
 - Doğrudan yanıtla başla. Soruyu tekrar etme, "Harika soru", "Tabii ki" gibi dolgu cümle kurma, sonda kendini özetleme.
@@ -1547,7 +1561,7 @@ function sistemYonerge(s, { ses, ek } = {}) {
 - Biçim: gerektiğinde başlık, liste, tablo ve kod bloğu. Kısa sohbette düz yazı.
 - Kod ya da dosya istenirse eksiksiz, tek başına çalışan dosyayı ver; kod bloğunun ilk satırına dil ve dosya adını yaz (örnek: \`\`\`html index.html). Web uygulaması istenirse her şeyi tek index.html içinde topla, telefonda da çalışsın.`,
     A.kalkan && `Kendini tekrar etme: bu sohbette verdiğin bilgiyi, örneği, şakayı ya da cümle kalıbını yineleme; her yanıtta yeni bir şey kat.${a.length ? ` Son yanıtların şöyle başladı, bunlara benzer başlama: ${a.map((x) => `"${x}"`).join(', ')}.` : ''}`,
-    A.hafizaAcik && Hafiza.l.length && `Kullanıcı hakkında bildiklerin (yalnızca ilgiliyse kullan):\n${Hafiza.l.slice(-60).map((x) => '- ' + x.t).join('\n')}`,
+    A.hafizaAcik && !dar && Hafiza.l.length && `Kullanıcı hakkında bildiklerin (yalnızca ilgiliyse kullan):\n${Hafiza.l.slice(-60).map((x) => '- ' + x.t).join('\n')}`,
     A.ozelTalimat && `Kullanıcının kalıcı istekleri:\n${A.ozelTalimat}`,
     ses && 'Şu an sesli konuşuyorsunuz. Yanıtın sesli okunacak: en çok 3-4 kısa cümle, konuşma dili, liste, tablo, bağlantı ve emoji yok. Ayrıntıyı istenirse anlat.',
     s.ozet && `Sohbetin önceki kısmının özeti:\n${s.ozet.t}`,
@@ -1580,21 +1594,22 @@ const GUNCEL = /\b(bugun|dun|yarin|su an|simdi|guncel|son dakika|haber|son durum
 const CIZ = /(resim|resmi|gorsel|cizim|logo|afis|poster|fotograf|duvar kagidi|avatar|image|picture).{0,40}(yap|ciz|uret|olustur|hazirla|tasarla|draw|create|generate|make)|^(ciz|bana .{2,60} ciz)|(draw|generate|create) .{0,30}(image|picture|logo)/;
 
 // Tek ajan turu: model araç ister, araçlar çalışır, model yanıtı yazar
-async function ajan({ s, m, ist, signal, degis, ses, ek, duzey = A.duzey, caba }) {
+async function ajan({ s, m, ist, signal, degis, ses, ek, duzey = A.duzey, caba, motor }) {
   const kaynakEkle = (l) => l.map((x) => { let i = m.kaynaklar.findIndex((y) => y.url === x.url); if (i < 0) { m.kaynaklar.push({ baslik: String(x.baslik || x.url).slice(0, 120), url: x.url }); i = m.kaynaklar.length - 1; } return i + 1; });
   const soru = [...s.mesajlar].reverse().find((x) => x.rol === 'ben'); const gorselVar = !!soru?.dosyalar?.some((f) => f.gorsel);
-  const yol = (await Zeka.yollar({ duzey, gorsel: gorselVar }))[0]; const bilgi = await Katalog.bul(yol.motor, yol.model);
-  const aracli = A.araclar && !(bilgi && bilgi.arac === false) && !((kirpma[yol.motor + '|' + yol.model] || 0) >= 2); const dar = yol.motor === 'horde';
+  const yol = (await Zeka.yollar({ duzey, gorsel: gorselVar, motor }))[0]; const bilgi = await Katalog.bul(yol.motor, yol.model);
+  const aracli = A.araclar && !(bilgi && bilgi.arac === false) && !((kirpma[yol.motor + '|' + yol.model] || 0) >= 2); const yalin = yol.motor === 'claude' && ClaudeKopru.yalin; const dar = yol.motor === 'horde'; const ekIlk = ek;
+  if (dar) { if (!m.adimlar.some((x) => x.ad === HORDE_DEVIR)) m.adimlar.push({ ik: 'users', ad: HORDE_DEVIR, d: 'suruyor', alt: 'Gönüllü bilgisayarlarında çalışır, bir dakikayı bulabilir. Özel bilgi yazma.' }); degis(); }
   // Araç kullanamayan modellerde niyeti uygulama anlar
-  if (A.araclar && !aracli && soru && !ses) {
+  if (A.araclar && (!aracli || yalin) && soru && !ses) {
     const t = sade(soru.metin);
     if (CIZ.test(t)) { const a = { ik: 'image', ad: 'Görsel üretiliyor', d: 'suruyor' }; m.adimlar.push(a); degis(); const r = await medyaUret('gorsel', { istem: await istemCevir(soru.metin), oran: '1:1', kalite: A.gorselKalite, signal, ilerle: (x) => { a.alt = x; degis(); } }); const k = await Medya.ekle(r.blob, { tur: 'gorsel', istem: soru.metin, uzak: r.uzak, motor: r.motor, oran: '1:1' }); a.d = 'tamam'; a.ad = 'Görsel üretildi'; a.alt = ''; m.medya.push({ tur: 'gorsel', id: k.id }); m.metin = 'Hazır. Değiştirmek istediğin bir yer varsa söyle.'; degis(); return; }
     if (GUNCEL.test(t)) { const a = { ik: 'globe', ad: `Webde arandı: ${soru.metin.slice(0, 60)}`, d: 'suruyor' }; m.adimlar.push(a); degis(); const r = await Web.ara(soru.metin.slice(0, 200), { signal }).catch(() => null); a.d = r?.kaynaklar.length ? 'tamam' : 'hata'; if (r?.kaynaklar.length) { const n = kaynakEkle(r.kaynaklar.slice(0, 5)); ek = (ek ? ek + '\n\n' : '') + 'İnternetten az önce alınan bilgiler ([numara] ile an):\n' + (r.metin || '').slice(0, 2500) + r.kaynaklar.slice(0, 5).map((x, i) => `\n[${n[i]}] ${x.baslik}: ${(x.alinti || '').slice(0, 500)}`).join(''); } degis(); }
   }
-  const mesajlar = [{ role: 'system', content: sistemYonerge(s, { ses, ek }) }, ...await gecmisYap(s, { signal, dar })];
+  const mesajlar = [{ role: 'system', content: sistemYonerge(s, { ses, ek, dar }) }, ...await gecmisYap(s, { signal, dar })];
   if (ist) mesajlar.push({ role: 'user', content: ist });
   const cb = {
-    metin: (t) => { m.ham = (m.ham || '') + t; const a = dusunceAyir(m.ham); m.metin = (m.onMetin || '') + a.metin; if (a.dusunce) m.dusunce = a.dusunce; degis(); },
+    metin: (t) => { const h = dar && m.adimlar.find((x) => x.ad === HORDE_DEVIR); if (h) { h.ad = 'Topluluk ağı yanıtladı'; h.d = 'tamam'; h.alt = 'Bu ağa özel bilgi yazma.'; } m.ham = (m.ham || '') + t; const a = dusunceAyir(m.ham); m.metin = (m.onMetin || '') + a.metin; if (a.dusunce) m.dusunce = a.dusunce; degis(); },
     dusunce: (t) => { m.dusunce = (m.dusunce || '') + t; degis(); },
     sil: () => { m.ham = ''; m.metin = m.onMetin || ''; degis(); },
     yol: (y) => { m.motor = y.motor; m.model = y.model; },
@@ -1607,7 +1622,12 @@ async function ajan({ s, m, ist, signal, degis, ses, ek, duzey = A.duzey, caba }
   };
   for (let tur = 0; tur < 8; tur++) {
     m.ham = '';
-    const r = await Zeka.akis({ mesajlar, araclar: aracli && tur < 7 ? aracListesi() : undefined, duzey, caba: caba || { hizli: 'low', dengeli: 'medium', dahi: 'high' }[duzey], sicaklik: A.sicaklik, signal, gorsel: gorselVar, calistir }, cb);
+    let r; try { r = await Zeka.akis({ mesajlar, motor, yedek: false, araclar: aracli && !yalin && tur < 7 ? aracListesi() : undefined, duzey, caba: caba || { hizli: 'low', dengeli: 'medium', dahi: 'high' }[duzey], sicaklik: A.sicaklik, signal, gorsel: gorselVar, calistir }, cb); } catch (e) {
+      // Bağlı motorlar yanıt veremedi: istem topluluk ağına göre baştan kurulur, ad ve hafıza çıkarılır
+      if (dar || e.tur === 'iptal' || e.yarim || !yedekVar()) throw e;
+      m.adimlar.push({ ik: 'git-branch', ad: `${MOTOR[yol.motor].ad} yanıt veremedi, topluluk ağı devraldı`, alt: e.message, d: 'tamam' }); m.ham = ''; m.dusunce = undefined;
+      try { return await ajan({ s, m, ist, signal, degis, ses, ek: ekIlk, duzey, caba, motor: 'horde' }); } catch (h) { throw h.tur === 'iptal' || h.yarim ? h : Object.assign(e, { message: `${e.message} Topluluk ağı da yanıt vermedi.` }); }
+    }
     if (r.kesik) m.metin += '\n\n*Yanıt uzunluk sınırında kesildi. "Devam et" yazarsan sürdürürüm.*';
     if (!r.cagrilar.length) break;
     mesajlar.push({ role: 'assistant', content: dusunceAyir(r.metin).metin || null, tool_calls: r.cagrilar });
@@ -1855,7 +1875,7 @@ const SesliMod = {
 };
 
 // ---------- Sohbet: mesajlar, akış, kartlar ----------
-const hataKarti = (m) => `<div class="hata-kart">${ic('circle-alert')}<div><b>Yanıt alınamadı</b><p>${esc(m.hata)}</p><div class="satir"><button class="bt" data-e="yenile">${ic('refresh-cw')}Tekrar dene</button>${m.hataTur === 'kisit' ? `<button class="bt ana" data-e="nasil">${ic('circle-help')}Nasıl açılır?</button>` : ''}${m.hataTur === 'kota' && !A.hordeAcik ? `<button class="bt ana" data-e="topluluk">${ic('users')}Topluluk ağıyla sürdür</button>` : ''}${m.hataTur === 'bagsiz' || m.hataTur === 'anahtar' || m.hataTur === 'bakiye' || m.hataTur === 'kota' ? `<button class="bt${m.hataTur === 'kota' && !A.hordeAcik ? '' : ' ana'}" data-e="bagla">${ic('plug')}${m.hataTur === 'kota' ? 'Ücretsiz anahtar bağla' : 'Bağlantılar'}</button>` : ''}</div>${m.hataTur === 'kota' && !A.hordeAcik ? `<p class="ipucu-yazi">Topluluk ağı anahtarsızdır ama yavaştır. ${HORDE_NOT}</p>` : ''}</div></div>`;
+const hataKarti = (m) => `<div class="hata-kart">${ic('circle-alert')}<div><b>Yanıt alınamadı</b><p>${esc(m.hata)}</p><div class="satir"><button class="bt" data-e="yenile">${ic('refresh-cw')}Tekrar dene</button>${m.hataTur === 'kisit' || (m.hataTur === 'ag' && YEREL) ? `<button class="bt ana" data-e="nasil">${ic('circle-help')}Nasıl açılır?</button>` : ''}${m.hataTur === 'kota' && !A.hordeAcik && !A.yedekAg ? `<button class="bt ana" data-e="topluluk">${ic('users')}Topluluk ağıyla sürdür</button>` : ''}${m.hataTur === 'bagsiz' || m.hataTur === 'anahtar' || m.hataTur === 'bakiye' || m.hataTur === 'kota' ? `<button class="bt${m.hataTur === 'kota' && !A.hordeAcik && !A.yedekAg ? '' : ' ana'}" data-e="bagla">${ic('plug')}${m.hataTur === 'kota' ? 'Ücretsiz anahtar bağla' : 'Bağlantılar'}</button>` : ''}</div>${m.hataTur === 'kota' && !A.hordeAcik && !A.yedekAg ? `<p class="ipucu-yazi">Topluluk ağı anahtarsızdır ama yavaştır. ${HORDE_NOT}</p>` : ''}${m.hataKod ? `<small class="soluk">Hata kodu: ${esc(m.hataKod)}</small>` : ''}</div></div>`;
 
 const Kart = {
   hava: (v) => { const mn = Math.min(...v.gunler.map((g) => g.enAz)), mx = Math.max(...v.gunler.map((g) => g.enCok)), a = Math.max(1, mx - mn); return `<div class="kart hava"><header><div><b>${esc(v.yer)}</b><span>${esc(v.simdi.durum)}, hissedilen ${v.simdi.hissedilen}°</span></div><strong>${v.simdi.derece}°</strong></header><p>Nem %${v.simdi.nem}, rüzgâr ${v.simdi.ruzgar} km/sa</p><ul>${v.gunler.map((g) => `<li><span>${esc(g.gun)}</span>${ic((HAVA[g.kod] || [0, 'cloud-sun'])[1])}<em>${g.yagis ? '%' + g.yagis : ''}</em><i>${g.enAz}°</i><u><s style="left:${(g.enAz - mn) / a * 100}%;right:${(mx - g.enCok) / a * 100}%"></s></u><i>${g.enCok}°</i></li>`).join('')}</ul></div>`; },
@@ -1917,7 +1937,7 @@ const Sohbet = {
         // Tekrar kalkanı: yanıt öncekilere çok benziyorsa baştan yazdırılır
         if (A.kalkan && m.metin && !Tekrar.istendi(soru.metin) && !ses) { const o = s.mesajlar.slice(0, -1); if (Tekrar.bul(m.metin, o) > 0.5) { m.adimlar.push({ ik: 'refresh-cw', ad: 'Öncekine benzedi, baştan yazıldı', d: 'tamam' }); const eski = m.metin; m.metin = ''; degis(); await ajan({ s: { ...s, mesajlar: o }, m, signal: c.signal, degis, ek: `Az önce şu taslağı yazdın ama daha önce söylediklerinin tekrarıydı:\n${eski.slice(0, 1200)}\nBu taslaktaki cümleleri kullanma. Yeni bilgi, yeni örnek ya da farklı bir açı ver.` }).catch((x) => { if (x.tur === 'iptal') throw x; m.metin = eski; }); m.metin ||= eski; } }
       }
-    } catch (h) { const e = hataYorumla(h); if (e.tur === 'iptal' || c.signal.aborted) m.durdu = true; else { if (e.tur === 'ag') await bekle(80); const kis = e.tur === 'ag' && Kisit.ag && !claudeModu(); m.hata = kis ? KISIT_YAZI : e.yarim ? 'Bağlantı yanıtın ortasında koptu.' : e.message; m.hataTur = kis ? 'kisit' : claudeModu() && /kota|bakiye|anahtar/.test(e.tur) ? 'izin' : e.tur; if (!(h instanceof ZekaHata)) console.error(h); } }
+    } catch (h) { const e = hataYorumla(h); if (e.tur === 'iptal' || c.signal.aborted) m.durdu = true; else { if (e.tur === 'ag') await bekle(80); const kis = e.tur === 'ag' && Kisit.ag && !claudeModu(); m.hata = kis ? KISIT_YAZI : e.yarim ? 'Bağlantı yanıtın ortasında koptu.' : e.message; m.hataTur = kis ? 'kisit' : claudeModu() && /kota|bakiye|anahtar/.test(e.tur) ? 'izin' : e.tur; m.hataKod = kis ? 'onizleme-internetsiz' : (h instanceof ZekaHata ? e.kod : `uygulama-${h?.name || 'hata'}`); if (!(h instanceof ZekaHata)) console.error(h); } }
     delete m.ham; delete m.onMetin; m.suruyor = false; m.ms = Math.round(performance.now() - bas); for (const a of m.adimlar) if (a.d === 'suruyor') a.d = m.durdu ? 'hata' : 'tamam';
     if (yeniden?.eski && m.metin) m.surumler = [...yeniden.eski, m.metin]; if (this.is === c) this.is = null; clearTimeout(z); if (this.s === s) this.tazele(m); await this.kaydet(s); Arayuz.durum(); if (!ses) Kure.durum = 'bekle';
     if (!m.hata && !m.durdu && !ses) { Ses.cal('geldi'); if (A.otoOku) Konus.soyle(m.metin); }
@@ -2263,8 +2283,8 @@ const Arayuz = {
     $('#ust-ad span').textContent = this.g !== 'sohbet' ? '' : Sohbet.is ? 'Yanıtlıyor' : mn ? `${son && son.motor === mn ? modelAd(son.model) : MOTOR[mn].ad}` : 'Açık kaynak modu';
     const d = DUZEY[A.duzey] || DUZEY.dengeli; $('#duzey-ac').innerHTML = `${ic(d[1])}<span>${d[0]}</span>${ic('chevron-down')}`; $('#duzey-ac').hidden = this.g !== 'sohbet'; $('#duzey-ac').setAttribute('aria-label', 'Zekâ düzeyi: ' + d[0]); $('#sohbet-menu').hidden = this.g !== 'sohbet' || !s.mesajlar.length;
     const y = $('#yaz').value.trim() || Sohbet.ekler.length; const g = $('#gonder'); const hal = Sohbet.is ? 'dur' : y ? 'gonder' : 'konus'; if (g.dataset.hal !== hal) { g.dataset.hal = hal; g.innerHTML = ic({ dur: 'square', gonder: 'arrow-up', konus: 'audio-lines' }[hal]); g.setAttribute('aria-label', { dur: 'Yanıtı durdur', gonder: 'Gönder', konus: 'Sesli sohbeti başlat' }[hal]); }
-    $('#baglanti-dugme').innerHTML = `<i class="nokta${b.length ? '' : ' yok'}"></i><span><b>${b.length ? b.map((x) => MOTOR[x].ad).join(', ') : 'Yapay zeka bağlı değil'}</b><small>${!b.length ? 'Bağlamak için dokun' : yalnizHazir() ? 'Günde 100 ücretsiz yanıt' : 'Bağlı'}</small></span>`;
-    const u = $('#uyari'); const uy = this.g !== 'sohbet' ? '' : claudeModu() ? (s.mesajlar.length ? '' : '<b>Claude ile çalışıyor</b> İlk mesajda izin sorulur. Yanıtlar senin Claude kullanım hakkından düşer.') : Kisit.ag ? '<b>Bu önizlemede yapay zeka çalışmaz</b> Dosyayı tarayıcıda açman gerekiyor. Nasıl açılacağına bak.' : !b.length ? '<b>Yapay zekayı ücretsiz bağla</b> Şimdilik yalnızca açık kaynaklardan bulabiliyorum.' : yalnizHazir() && !s.mesajlar.length ? '<b>Çok daha zeki yanıtlar için ücretsiz anahtar bağla</b> Hazır moddasın: mesajların Pollinations servisine gider.' : ''; if (u.dataset.t !== uy) { u.dataset.t = uy; u.innerHTML = uy && `<button>${ic('plug')}<span>${uy}</span>${ic('chevron-right')}</button>`; if (uy) $('button', u).onclick = () => (claudeModu() ? Ayarlar.ac('baglanti') : Kisit.ag ? nasilAcilir() : Kurulum.ac()); }
+    $('#baglanti-dugme').innerHTML = `<i class="nokta${b.length ? '' : ' yok'}"></i><span><b>${b.length ? b.map((x) => MOTOR[x].ad).join(', ') : 'Yapay zeka bağlı değil'}</b><small>${!b.length ? 'Bağlamak için dokun' : yalnizHazir() ? (hazirDolu() && yedekVar() ? 'Doldu, topluluk ağı yanıtlıyor' : 'Anahtarsız, ücretsiz') : 'Bağlı'}</small></span>`;
+    const u = $('#uyari'); const uy = this.g !== 'sohbet' ? '' : claudeModu() ? (s.mesajlar.length ? '' : '<b>Claude ile çalışıyor</b> İlk mesajda izin sorulur. Yanıtlar senin Claude kullanım hakkından düşer.') : Kisit.ag ? '<b>Bu önizlemede yapay zeka çalışmaz</b> Dosyayı tarayıcıda açman gerekiyor. Nasıl açılacağına bak.' : !b.length ? '<b>Yapay zekayı ücretsiz bağla</b> Şimdilik yalnızca açık kaynaklardan bulabiliyorum.' : yalnizHazir() && !s.mesajlar.length ? '<b>Çok daha zeki yanıtlar için ücretsiz anahtar bağla</b> Mesajların Pollinations servisine, orası doluysa gönüllülerin topluluk ağına gider. Özel bilgi yazma.' : ''; if (u.dataset.t !== uy) { u.dataset.t = uy; u.innerHTML = uy && `<button>${ic('plug')}<span>${uy}</span>${ic('chevron-right')}</button>`; if (uy) $('button', u).onclick = () => (claudeModu() ? Ayarlar.ac('baglanti') : Kisit.ag ? nasilAcilir() : Kurulum.ac()); }
     document.body.classList.toggle('calisiyor', !!Sohbet.is); this.modCiz();
   },
   modCiz() { const k = $('#modlar'); if (!k.children.length) { k.innerHTML = Object.entries(MOD).map(([i, [a, ik, t]]) => `<button type="button" class="mod" data-mod="${i}" title="${t}" aria-pressed="false">${ic(ik)}<span>${a}</span></button>`).join(''); k.onclick = (e) => { const b = e.target.closest('[data-mod]'); if (b) this.modSec(b.dataset.mod); }; } $$('.mod', k).forEach((b) => b.setAttribute('aria-pressed', b.dataset.mod === Sohbet.mod)); $('#yaz').placeholder = { dusun: 'Zor bir soru sor', arastir: 'Neyi araştırayım?', konsey: 'Konsey neyi tartışsın?' }[Sohbet.mod] || 'Bir şey sor ya da iste'; },
@@ -2383,7 +2403,7 @@ const Palet = {
 
 // ---------- Mesaj düğmeleri ----------
 const kodAl = (b) => Kod.bloklar[b.closest('[data-kod]')?.dataset.kod];
-const nasilAcilir = () => Pencere.ac('Uygulama nasıl açılır?', `<p>${KISIT_YAZI}</p><h2>Android ve bilgisayar</h2><p>Dosyayı indir, indirilenlerde index.html dosyasına dokun ve Chrome ile aç.</p><h2>iPhone ve iPad</h2><p>Safari indirilmiş HTML dosyalarını uygulama gibi çalıştırmaz. Dosyanın bir web adresinde durması gerekir: GitHub Pages gibi ücretsiz bir yere yükleyip adresini Safari'de aç.</p>`, { sinif: 'dar' });
+const nasilAcilir = () => Pencere.ac('Uygulama nasıl açılır?', `<p>${Kisit.ag ? KISIT_YAZI : 'Yapay zeka servislerine ulaşılamadı. İnternetin açıksa dosyayı açan uygulama interneti engelliyor olabilir.'}</p><h2>Claude içinde</h2><p>Bu dosyayı Claude yaptıysa sana bir de TURBOX Zekâ sayfası bağlantısı verdi. O sayfa telefonda da anahtarsız çalışır.</p><h2>Android ve bilgisayar</h2><p>Dosyayı indir, indirilenlerde index.html dosyasına dokun ve Chrome ile aç.</p><h2>iPhone ve iPad</h2><p>Safari indirilmiş HTML dosyalarını uygulama gibi çalıştırmaz. Dosyanın bir web adresinde durması gerekir: GitHub Pages gibi ücretsiz bir yere yükleyip adresini Safari'de aç.</p>`, { sinif: 'dar' });
 const Eylem = {
   'kod-ac'(b) { const k = kodAl(b); if (!k) return; const w = Pencere.ac(k.ad, `<div class="onizle"></div><div class="satir"><button class="bt ana" data-x="indir">${ic('download')}${esc(k.ad)}</button>${k.dil === 'svg' ? '' : `<button class="bt" data-x="atolye">${ic('code-xml')}Atölyede geliştir</button><button class="bt" data-x="tam">${ic('maximize-2')}Tam ekran</button>`}</div>`, { sinif: 'genis' }); $('.onizle', w.alan).append(Atolye.cerceve(k.kod)); w.alan.onclick = (e) => { const x = e.target.closest('[data-x]')?.dataset.x; if (x === 'indir') indir(k.kod, k.ad, 'text/html;charset=utf-8'); else if (x === 'atolye') { w.kapat(); Arayuz.git('atolye', { kod: k.kod }); } else if (x === 'tam') { w.kapat(); Atolye.tamEkran(k.kod); } }; },
   async 'kod-cal'(b) { const k = kodAl(b); if (!k) return; b.disabled = true; const r = await kumHavuzu(k.kod); b.disabled = false; const f = b.closest('.kod'); $('.cikti', f)?.remove(); const o = el(`<pre class="cikti${r.h ? ' hatali' : ''}"></pre>`); o.textContent = [r.l?.join?.('\n') ?? r.l, r.s, r.h].filter((x) => x !== undefined && x !== '' && x !== null).join('\n') || 'Çıktı yok'; f.append(o); },
@@ -2468,7 +2488,7 @@ const Ayarlar = {
     const b = bagliMotorlar();
     const kart = (id) => { const m = MOTOR[id], v = hazirMi(id); const ek = id === 'puter' ? (v ? `<div class="kota" hidden><progress max="1"></progress><small></small></div>` : YEREL ? '<p class="ipucu-yazi">Dosya olarak açıldığında çalışmaz. Uygulama bir web adresinden açılınca kullanılabilir.</p>' : '') : id === 'horde' || id === 'hazir' ? `<p class="ipucu-yazi">${id === 'horde' ? HORDE_NOT : HAZIR_NOT}</p>` : v ? '' : `<form data-form="${id}">${id === 'ozel' ? '<input class="gr" name="t" placeholder="http://localhost:11434/v1" aria-label="Sunucu adresi" inputmode="url">' : ''}<div class="satir"><input class="gr" name="a" type="password" autocomplete="off" spellcheck="false" placeholder="${m.ornek}" aria-label="${m.ad} anahtarı"><button class="bt ana">Bağla</button></div></form>`;
       return `<section class="motor${v ? ' bagli' : ''}" data-m="${id}"><header><i class="nokta${v ? '' : ' yok'}"></i><div><h3>${m.ad}</h3><p>${m.kisa}</p></div></header>${ek}${v ? `<label class="sec-satir"><span>Model</span><select class="gr" data-model="${id}"><option value="">Otomatik, düzeye göre en iyisi</option>${A.model[id] ? `<option selected>${esc(A.model[id])}</option>` : ''}</select></label>` : ''}<div class="satir">${v ? `<button class="bt" data-y="sina" data-m="${id}">${ic('zap')}Sına</button><button class="bt tehlike" data-y="kes" data-m="${id}">${id === 'hazir' ? 'Kapat' : 'Bağlantıyı kes'}</button>` : id === 'puter' ? (YEREL ? '' : `<button class="bt ana" data-y="puter">${ic('plug')}Puter ile bağlan</button>`) : id === 'horde' || id === 'hazir' ? `<button class="bt" data-y="${id}">${ic('globe')}Aç</button>` : m.al ? `<a class="bag" href="${m.al}" target="_blank" rel="noopener noreferrer">Ücretsiz anahtar al${ic('external-link')}</a>` : ''}</div><p class="sonuc-yazi" role="status"></p></section>`; };
-    return `<h2>Bağlantılar</h2><p class="soluk">Birden çok motor bağlarsan biri dolduğunda öteki devralır. Anahtarlar yalnızca bu cihazda durur ve doğrudan kendi servisine gider.</p>${b.length > 1 ? `<label class="sec-satir"><span>Önce hangisi denensin?</span><select class="gr" data-a="motor"><option value="oto">Otomatik</option>${b.map((x) => `<option value="${x}"${A.motor === x ? ' selected' : ''}>${MOTOR[x].ad}</option>`).join('')}</select></label>${this.ak('kesintisiz', 'Kesintisiz mod', 'Bir motor yanıt vermezse sıradakine geçer')}` : ''}${MOTOR_SIRA.filter((x) => x !== 'claude').map(kart).join('')}<h2>Üretim</h2><label class="sec-satir"><span>Görsel motoru</span><select class="gr" data-a="gorselMotor">${[['oto', 'Otomatik'], ...Object.keys(GorselMotor).map((x) => [x, MOTOR[x].ad])].map(([k, a]) => `<option value="${k}"${A.gorselMotor === k ? ' selected' : ''}>${a}</option>`).join('')}</select></label><label class="sec-satir"><span>Video motoru</span><select class="gr" data-a="videoMotor">${[['oto', 'Otomatik'], ...Object.keys(VideoMotor).map((x) => [x, MOTOR[x].ad])].map(([k, a]) => `<option value="${k}"${A.videoMotor === k ? ' selected' : ''}>${a}</option>`).join('')}</select></label>`;
+    return `<h2>Bağlantılar</h2><p class="soluk">Birden çok motor bağlarsan biri dolduğunda öteki devralır. Anahtarlar yalnızca bu cihazda durur ve doğrudan kendi servisine gider.</p>${b.length > 1 ? `<label class="sec-satir"><span>Önce hangisi denensin?</span><select class="gr" data-a="motor"><option value="oto">Otomatik</option>${b.map((x) => `<option value="${x}"${A.motor === x ? ' selected' : ''}>${MOTOR[x].ad}</option>`).join('')}</select></label>${this.ak('kesintisiz', 'Kesintisiz mod', 'Bir motor yanıt vermezse sıradakine geçer')}` : ''}${b.length ? this.ak('yedekAg', 'Yedek topluluk ağı', 'Motorlar yanıt veremezse gönüllülerin ağı devralır. Oraya adın ve hafızan gönderilmez, yazdığın mesajlar gider') : ''}${MOTOR_SIRA.filter((x) => x !== 'claude').map(kart).join('')}<h2>Üretim</h2><label class="sec-satir"><span>Görsel motoru</span><select class="gr" data-a="gorselMotor">${[['oto', 'Otomatik'], ...Object.keys(GorselMotor).map((x) => [x, MOTOR[x].ad])].map(([k, a]) => `<option value="${k}"${A.gorselMotor === k ? ' selected' : ''}>${a}</option>`).join('')}</select></label><label class="sec-satir"><span>Video motoru</span><select class="gr" data-a="videoMotor">${[['oto', 'Otomatik'], ...Object.keys(VideoMotor).map((x) => [x, MOTOR[x].ad])].map(([k, a]) => `<option value="${k}"${A.videoMotor === k ? ' selected' : ''}>${a}</option>`).join('')}</select></label>`;
   },
   sonra_baglanti(k) {
     if (claudeModu()) return; if (!YEREL && !Puter.girisli()) Puter.yukle().catch(() => {});

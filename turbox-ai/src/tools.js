@@ -144,4 +144,4 @@ const ARAC = {
   hatirlatici_kur: { ik: 'timer', ad: (a) => `Hatırlatıcı: ${a.dakika} dk`, ac: 'Bu sayfa açıkken çalan hatırlatıcı kurar.', pr: p({ dakika: { type: 'number', description: 'Kaç dakika sonra' }, metin: 'Hatırlatma metni' }), async f(a) { const x = Hatirlat.ekle(sinir(+a.dakika || 1, 0.1, 43200), a.metin); return `${tarihYaz(x.ts)} için kuruldu. Sayfa açık kalmalı.`; } },
   not_ekle: { ik: 'notebook-pen', ad: () => 'Not eklendi', ac: 'Kullanıcının not defterine yazar.', pr: p({ metin: 'Not' }), async f(a) { Notlar.ekle(a.metin); return 'Eklendi.'; } },
 };
-const aracListesi = () => Object.entries(ARAC).filter(([k]) => (A.hafizaAcik || !/^hafiza/.test(k)) && !(claudeModu() && AGSIZ_ARAC.test(k))).map(([name, v]) => ({ type: 'function', function: { name, description: v.ac, parameters: v.pr } }));
+const aracListesi = () => Object.entries(ARAC).filter(([k]) => (A.hafizaAcik || !/^hafiza/.test(k)) && !(claudeModu() && (AGSIZ_ARAC.test(k) || (k === 'web_ara' && !ClaudeKopru.sinir.webSearch)))).map(([name, v]) => ({ type: 'function', function: { name, description: v.ac, parameters: v.pr } }));

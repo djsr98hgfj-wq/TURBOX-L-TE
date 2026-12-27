@@ -14,7 +14,9 @@ const MOTOR = {
 };
 const MOTOR_SIRA = ['claude', 'puter', 'gemini', 'groq', 'openrouter', 'pollinations', 'ozel', 'hazir', 'horde'];
 
-class ZekaHata extends Error { constructor(tur, m, durum) { super(m); this.tur = tur; this.durum = durum; } }
+class ZekaHata extends Error { constructor(tur, m, durum) { super(m); this.tur = tur; this.durum = durum; }
+  // Ekran görüntüsünden nedeni anlaşılsın diye hata kartında gösterilir
+  get kod() { return [this.motor, this.ic || this.tur, this.durum].filter(Boolean).join('-'); } }
 const HATA_YAZI = {
   anahtar: 'Anahtar geçersiz ya da yetkisiz. Ayarlar > Bağlantılar bölümünden kontrol et.',
   kota: 'Ücretsiz sınır doldu. Biraz bekle ya da başka bir motor bağla.',
@@ -82,6 +84,10 @@ const taban = (id) => (id === 'ozel' ? (A.ozelTaban || '').replace(/\/+$/, '') :
 const hazirMi = (id) => (claudeModu() || id === 'claude' ? id === 'claude' && claudeModu() : id === 'puter' ? Puter.girisli() : id === 'ozel' ? !!A.ozelTaban : id === 'horde' ? !!A.hordeAcik : id === 'hazir' ? !!A.hazirAcik : !!anahtar(id));
 const yalnizHazir = () => { const b = bagliMotorlar(); return b[0] === 'hazir'; };
 const bagliMotorlar = () => MOTOR_SIRA.filter(hazirMi);
+// Bağlı motorların hiçbiri yanıt veremezse topluluk ağı kendiliğinden devralır. Oraya ad ve hafıza gönderilmez
+const yedekVar = () => A.yedekAg && !A.hordeAcik && !Kisit.ag && !claudeModu() && (A.kesintisiz || yalnizHazir()) && bagliMotorlar().length > 0;
+const hazirDolu = () => yalnizHazir() && (soguma.get('hazir') || 0) > Date.now();
+const HORDE_DEVIR = 'Topluluk ağı yanıtlıyor';
 
 // ---------- Model listeleri ----------
 const boyut = (id) => { const m = [...String(id).matchAll(/(?:^|[^\d.])(\d+(?:\.\d+)?)\s*b(?![a-z])/gi)].map((x) => +x[1]); return m.length ? Math.max(...m) : 0; };
@@ -208,6 +214,7 @@ async function oaiCagri(id, model, ist, cb) {
     for await (const j of olaylar(r)) {
       if (ist.signal?.aborted) throw new ZekaHata('iptal', 'Durduruldu');
       if (j.error) throw durumHata(+j.error.code || +j.error.status || 500, String(j.error.message || 'Servis hatası'));
+      if (j.choices?.[0]?.finish_reason === 'length') s.kesik = true;
       const d = j.choices?.[0]?.delta; if (!d) continue;
       const du = d.reasoning_content || (typeof d.reasoning === 'string' ? d.reasoning : ''); if (du) { s.dusunce += du; cb.dusunce?.(du); }
       const t = metinAl(d.content); if (t) { s.metin += t; cb.metin?.(t); }
@@ -227,6 +234,7 @@ const Zeka = {
   async yollar({ duzey = A.duzey, motor, model, gorsel } = {}) {
     await ClaudeKopru.bas();
     if (motor && model) return [{ motor, model }];
+    if (!motor && hazirDolu() && yedekVar()) motor = 'horde';
     let m = bagliMotorlar(); if (!m.length) throw new ZekaHata('bagsiz', HATA_YAZI.bagsiz);
     const ilk = motor || (A.motor !== 'oto' && m.includes(A.motor) ? A.motor : null);
     if (ilk) m = A.kesintisiz && !motor ? [ilk, ...m.filter((x) => x !== ilk)] : [ilk];
@@ -253,7 +261,7 @@ const Zeka = {
         if (!s.metin.trim() && !s.cagrilar.length) throw new ZekaHata('sunucu', 'Model boş yanıt verdi.');
         this.son = y; Istat.ekle('yanit'); return { ...s, ...y };
       } catch (h) {
-        const e = hataYorumla(h); if (e.tur === 'iptal') throw e; son = e;
+        const e = hataYorumla(h); if (e.tur === 'iptal') throw e; son = e; e.motor = y.motor;
         const k = y.motor + '|' + y.model, t = Date.now();
         if (e.tur === 'kota') soguma.set(e.bekle > 120 ? y.motor : k, t + (e.bekle || 60) * 1000); else if (e.tur === 'model') { soguma.set(k, t + 3600e3); delete Katalog.c[y.motor]; LS.del('katalog.' + y.motor); } else if (e.tur === 'bakiye') soguma.set(k, t + 600e3); else if (e.tur === 'anahtar') soguma.set(y.motor, t + 30e3); else if (e.tur === 'sunucu') soguma.set(k, t + 20e3);
         console.warn('Motor hatası', k, e.tur, e.message);
@@ -261,6 +269,7 @@ const Zeka = {
         if (i < yol.length - 1) cb.gecis?.(y, yol[i + 1], e);
       }
     }
+    if (ist.yedek !== false && !ist.motor && yol[0].motor !== 'horde' && yedekVar()) try { return await this.akis({ ...ist, motor: 'horde', araclar: undefined }, cb); } catch (h) { if (h.tur === 'iptal' || h.yarim) throw h; }
     throw son;
   },
   async sor(soru, { sistem, duzey = 'hizli', signal, enCok, sicaklik, json, gorseller, caba, motor, model, ufak } = {}) {

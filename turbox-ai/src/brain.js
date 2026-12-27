@@ -21,14 +21,14 @@ const Tekrar = {
   bul(metin, m) { let e = 0; for (const x of m.filter((y) => y.rol === 'zeka' && y.metin).slice(-10)) e = Math.max(e, this.benzer(metin, x.metin)); return e; },
 };
 
-function sistemYonerge(s, { ses, ek } = {}) {
+function sistemYonerge(s, { ses, ek, dar } = {}) {
   const k = KISILIK[A.kisilik] || KISILIK.zeka; const n = new Date();
   const u = { kisa: 'Kısa yaz: birkaç cümle.', oto: 'Uzunluğu soruya göre ayarla: basit soruya kısa, karmaşık işe eksiksiz yanıt.', uzun: 'Kapsamlı ve ayrıntılı yaz.' }[A.uzunluk];
   const a = A.kalkan ? Tekrar.acilislar(s.mesajlar) : [];
   return [
-    `Sen TURBOX Zekâ'sın: gerçek zamanlı araçları olan bir yapay zeka yardımcısısın. ${k.t || ''}`,
-    `Şu an: ${n.toLocaleString('tr-TR', { dateStyle: 'full', timeStyle: 'short' })}, ${Intl.DateTimeFormat().resolvedOptions().timeZone}. Eğitim verin bu tarihten eskidir; güncel olabilecek her şeyi araçlarla doğrula.`,
-    A.isim && `Kullanıcının adı ${A.isim}. Adını ara sıra kullan.`,
+    `Sen TURBOX Zekâ'sın: ${dar ? '' : 'gerçek zamanlı araçları olan '}bir yapay zeka yardımcısısın. ${k.t || ''}`,
+    `Şu an: ${n.toLocaleString('tr-TR', { dateStyle: 'full', timeStyle: 'short' })}, ${Intl.DateTimeFormat().resolvedOptions().timeZone}. Eğitim verin bu tarihten eskidir; ${dar ? 'güncel bilgiyi uydurma, emin değilsen söyle.' : 'güncel olabilecek her şeyi araçlarla doğrula.'}`,
+    A.isim && !dar && `Kullanıcının adı ${A.isim}. Adını ara sıra kullan.`,
     A.dil === 'oto' ? 'Kullanıcı hangi dilde yazıyorsa o dilde, doğal ve düzgün yaz.' : `Her zaman şu dilde yaz: ${A.dil}.`,
     `Yanıt kuralları:
 - Doğrudan yanıtla başla. Soruyu tekrar etme, "Harika soru", "Tabii ki" gibi dolgu cümle kurma, sonda kendini özetleme.
@@ -39,7 +39,7 @@ function sistemYonerge(s, { ses, ek } = {}) {
 - Biçim: gerektiğinde başlık, liste, tablo ve kod bloğu. Kısa sohbette düz yazı.
 - Kod ya da dosya istenirse eksiksiz, tek başına çalışan dosyayı ver; kod bloğunun ilk satırına dil ve dosya adını yaz (örnek: \`\`\`html index.html). Web uygulaması istenirse her şeyi tek index.html içinde topla, telefonda da çalışsın.`,
     A.kalkan && `Kendini tekrar etme: bu sohbette verdiğin bilgiyi, örneği, şakayı ya da cümle kalıbını yineleme; her yanıtta yeni bir şey kat.${a.length ? ` Son yanıtların şöyle başladı, bunlara benzer başlama: ${a.map((x) => `"${x}"`).join(', ')}.` : ''}`,
-    A.hafizaAcik && Hafiza.l.length && `Kullanıcı hakkında bildiklerin (yalnızca ilgiliyse kullan):\n${Hafiza.l.slice(-60).map((x) => '- ' + x.t).join('\n')}`,
+    A.hafizaAcik && !dar && Hafiza.l.length && `Kullanıcı hakkında bildiklerin (yalnızca ilgiliyse kullan):\n${Hafiza.l.slice(-60).map((x) => '- ' + x.t).join('\n')}`,
     A.ozelTalimat && `Kullanıcının kalıcı istekleri:\n${A.ozelTalimat}`,
     ses && 'Şu an sesli konuşuyorsunuz. Yanıtın sesli okunacak: en çok 3-4 kısa cümle, konuşma dili, liste, tablo, bağlantı ve emoji yok. Ayrıntıyı istenirse anlat.',
     s.ozet && `Sohbetin önceki kısmının özeti:\n${s.ozet.t}`,
@@ -72,21 +72,22 @@ const GUNCEL = /\b(bugun|dun|yarin|su an|simdi|guncel|son dakika|haber|son durum
 const CIZ = /(resim|resmi|gorsel|cizim|logo|afis|poster|fotograf|duvar kagidi|avatar|image|picture).{0,40}(yap|ciz|uret|olustur|hazirla|tasarla|draw|create|generate|make)|^(ciz|bana .{2,60} ciz)|(draw|generate|create) .{0,30}(image|picture|logo)/;
 
 // Tek ajan turu: model araç ister, araçlar çalışır, model yanıtı yazar
-async function ajan({ s, m, ist, signal, degis, ses, ek, duzey = A.duzey, caba }) {
+async function ajan({ s, m, ist, signal, degis, ses, ek, duzey = A.duzey, caba, motor }) {
   const kaynakEkle = (l) => l.map((x) => { let i = m.kaynaklar.findIndex((y) => y.url === x.url); if (i < 0) { m.kaynaklar.push({ baslik: String(x.baslik || x.url).slice(0, 120), url: x.url }); i = m.kaynaklar.length - 1; } return i + 1; });
   const soru = [...s.mesajlar].reverse().find((x) => x.rol === 'ben'); const gorselVar = !!soru?.dosyalar?.some((f) => f.gorsel);
-  const yol = (await Zeka.yollar({ duzey, gorsel: gorselVar }))[0]; const bilgi = await Katalog.bul(yol.motor, yol.model);
-  const aracli = A.araclar && !(bilgi && bilgi.arac === false) && !((kirpma[yol.motor + '|' + yol.model] || 0) >= 2); const dar = yol.motor === 'horde';
+  const yol = (await Zeka.yollar({ duzey, gorsel: gorselVar, motor }))[0]; const bilgi = await Katalog.bul(yol.motor, yol.model);
+  const aracli = A.araclar && !(bilgi && bilgi.arac === false) && !((kirpma[yol.motor + '|' + yol.model] || 0) >= 2); const yalin = yol.motor === 'claude' && ClaudeKopru.yalin; const dar = yol.motor === 'horde'; const ekIlk = ek;
+  if (dar) { if (!m.adimlar.some((x) => x.ad === HORDE_DEVIR)) m.adimlar.push({ ik: 'users', ad: HORDE_DEVIR, d: 'suruyor', alt: 'Gönüllü bilgisayarlarında çalışır, bir dakikayı bulabilir. Özel bilgi yazma.' }); degis(); }
   // Araç kullanamayan modellerde niyeti uygulama anlar
-  if (A.araclar && !aracli && soru && !ses) {
+  if (A.araclar && (!aracli || yalin) && soru && !ses) {
     const t = sade(soru.metin);
     if (CIZ.test(t)) { const a = { ik: 'image', ad: 'Görsel üretiliyor', d: 'suruyor' }; m.adimlar.push(a); degis(); const r = await medyaUret('gorsel', { istem: await istemCevir(soru.metin), oran: '1:1', kalite: A.gorselKalite, signal, ilerle: (x) => { a.alt = x; degis(); } }); const k = await Medya.ekle(r.blob, { tur: 'gorsel', istem: soru.metin, uzak: r.uzak, motor: r.motor, oran: '1:1' }); a.d = 'tamam'; a.ad = 'Görsel üretildi'; a.alt = ''; m.medya.push({ tur: 'gorsel', id: k.id }); m.metin = 'Hazır. Değiştirmek istediğin bir yer varsa söyle.'; degis(); return; }
     if (GUNCEL.test(t)) { const a = { ik: 'globe', ad: `Webde arandı: ${soru.metin.slice(0, 60)}`, d: 'suruyor' }; m.adimlar.push(a); degis(); const r = await Web.ara(soru.metin.slice(0, 200), { signal }).catch(() => null); a.d = r?.kaynaklar.length ? 'tamam' : 'hata'; if (r?.kaynaklar.length) { const n = kaynakEkle(r.kaynaklar.slice(0, 5)); ek = (ek ? ek + '\n\n' : '') + 'İnternetten az önce alınan bilgiler ([numara] ile an):\n' + (r.metin || '').slice(0, 2500) + r.kaynaklar.slice(0, 5).map((x, i) => `\n[${n[i]}] ${x.baslik}: ${(x.alinti || '').slice(0, 500)}`).join(''); } degis(); }
   }
-  const mesajlar = [{ role: 'system', content: sistemYonerge(s, { ses, ek }) }, ...await gecmisYap(s, { signal, dar })];
+  const mesajlar = [{ role: 'system', content: sistemYonerge(s, { ses, ek, dar }) }, ...await gecmisYap(s, { signal, dar })];
   if (ist) mesajlar.push({ role: 'user', content: ist });
   const cb = {
-    metin: (t) => { m.ham = (m.ham || '') + t; const a = dusunceAyir(m.ham); m.metin = (m.onMetin || '') + a.metin; if (a.dusunce) m.dusunce = a.dusunce; degis(); },
+    metin: (t) => { const h = dar && m.adimlar.find((x) => x.ad === HORDE_DEVIR); if (h) { h.ad = 'Topluluk ağı yanıtladı'; h.d = 'tamam'; h.alt = 'Bu ağa özel bilgi yazma.'; } m.ham = (m.ham || '') + t; const a = dusunceAyir(m.ham); m.metin = (m.onMetin || '') + a.metin; if (a.dusunce) m.dusunce = a.dusunce; degis(); },
     dusunce: (t) => { m.dusunce = (m.dusunce || '') + t; degis(); },
     sil: () => { m.ham = ''; m.metin = m.onMetin || ''; degis(); },
     yol: (y) => { m.motor = y.motor; m.model = y.model; },
@@ -99,7 +100,12 @@ async function ajan({ s, m, ist, signal, degis, ses, ek, duzey = A.duzey, caba }
   };
   for (let tur = 0; tur < 8; tur++) {
     m.ham = '';
-    const r = await Zeka.akis({ mesajlar, araclar: aracli && tur < 7 ? aracListesi() : undefined, duzey, caba: caba || { hizli: 'low', dengeli: 'medium', dahi: 'high' }[duzey], sicaklik: A.sicaklik, signal, gorsel: gorselVar, calistir }, cb);
+    let r; try { r = await Zeka.akis({ mesajlar, motor, yedek: false, araclar: aracli && !yalin && tur < 7 ? aracListesi() : undefined, duzey, caba: caba || { hizli: 'low', dengeli: 'medium', dahi: 'high' }[duzey], sicaklik: A.sicaklik, signal, gorsel: gorselVar, calistir }, cb); } catch (e) {
+      // Bağlı motorlar yanıt veremedi: istem topluluk ağına göre baştan kurulur, ad ve hafıza çıkarılır
+      if (dar || e.tur === 'iptal' || e.yarim || !yedekVar()) throw e;
+      m.adimlar.push({ ik: 'git-branch', ad: `${MOTOR[yol.motor].ad} yanıt veremedi, topluluk ağı devraldı`, alt: e.message, d: 'tamam' }); m.ham = ''; m.dusunce = undefined;
+      try { return await ajan({ s, m, ist, signal, degis, ses, ek: ekIlk, duzey, caba, motor: 'horde' }); } catch (h) { throw h.tur === 'iptal' || h.yarim ? h : Object.assign(e, { message: `${e.message} Topluluk ağı da yanıt vermedi.` }); }
+    }
     if (r.kesik) m.metin += '\n\n*Yanıt uzunluk sınırında kesildi. "Devam et" yazarsan sürdürürüm.*';
     if (!r.cagrilar.length) break;
     mesajlar.push({ role: 'assistant', content: dusunceAyir(r.metin).metin || null, tool_calls: r.cagrilar });

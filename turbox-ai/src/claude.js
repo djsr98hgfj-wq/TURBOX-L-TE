@@ -13,10 +13,10 @@ const CLAUDE_HATA = {
 };
 function claudeHata(e) {
   if (e instanceof ZekaHata) return e; const k = e?.code; if (k === 'cancelled') return new ZekaHata('iptal', 'Durduruldu');
-  if (k === 'rate_limited') return new ZekaHata('kota', e.reason === 'usage_limit' ? 'Claude kullanım hakkın şimdilik doldu. Hakkın yenilenince sürdürebilirsin.' : 'Art arda çok soru gitti. Biraz bekleyip tekrar dene.');
-  if (/^(not_declared|capability_|tools_un|images_un|web_search_un)/.test(k)) return new ZekaHata('izin', 'Claude bu görünümde kullanılamıyor. Sayfayı Claude içinde yeniden aç.');
-  const h = CLAUDE_HATA[k]; if (!h) console.error('Claude', k, e?.message || e);
-  return h ? new ZekaHata(h[0], h[1]) : new ZekaHata('sunucu', "Claude'a ulaşılamadı. Birazdan tekrar dene.");
+  if (k === 'rate_limited') return Object.assign(new ZekaHata('kota', e.reason === 'usage_limit' ? 'Claude kullanım hakkın şimdilik doldu. Hakkın yenilenince sürdürebilirsin.' : 'Art arda çok soru gitti. Biraz bekleyip tekrar dene.'), { ic: k });
+  if (/^(not_declared|capability_|tools_un|images_un|web_search_un)/.test(k)) return Object.assign(new ZekaHata('izin', 'Claude bu görünümde kullanılamıyor. Sayfayı Claude içinde yeniden aç.'), { ic: k });
+  const h = CLAUDE_HATA[k]; if (!h) console.warn('Claude', k, e?.message || e);
+  const y = h ? new ZekaHata(h[0], h[1]) : new ZekaHata('sunucu', k === 'invalid_request' ? 'Claude bu isteği kabul etmedi. Tekrar dene düğmesi soruyu daha yalın biçimde gönderir.' : "Claude'a ulaşılamadı. Birazdan tekrar dene."); y.ic = k || 'bilinmiyor'; return y;
 }
 const ClaudeKopru = {
   f: null, sinir: {}, bitti: false, soz: null,
@@ -65,7 +65,12 @@ async function claudeCagri(model, ist, cb) {
   if (g.length) o.images = g.slice(-K.sinir.images.maxCount);
   if (ist.webde) o.webSearch = true;
   else if (ist.araclar?.length && ist.calistir && K.sinir.tools) o.tools = ist.araclar.slice(0, K.sinir.tools.maxCount).map(({ function: f }) => ({ name: f.name, description: f.description.slice(0, 900), inputSchema: f.parameters, execute: (a, b) => ist.calistir(f.name, a || {}, b?.signal) }));
-  try { const r = await K.f(t, o); return { metin: r.text, dusunce: '', cagrilar: [], kesik: !!r.truncated, kaynaklar: r.sources || [] }; } catch (e) { if (e?.code === 'refused') cb.sil?.(); throw claudeHata(e); }
+  try { const r = await K.f(t, o); return { metin: r.text, dusunce: '', cagrilar: [], kesik: !!r.truncated, kaynaklar: r.sources || [] }; } catch (e) {
+    if (e?.code === 'refused') cb.sil?.();
+    // Araçlı istek kabul edilmediyse kullanıcının bir sonraki denemesi araçsız gider
+    if (o.tools && /^(invalid_request|tools_unavailable|upstream_error)$/.test(e?.code)) K.yalin = true;
+    throw claudeHata(e);
+  }
 }
 MotorArama.claude = async (s, signal) => {
   if (!ClaudeKopru.sinir.webSearch) throw new ZekaHata('model', 'Bu görünümde web araması kapalı.');
