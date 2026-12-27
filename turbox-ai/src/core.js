@@ -24,7 +24,7 @@ const LS = {
 
 const VARSAYILAN = {
   tema: 'abanoz', vurgu: '', yazi: 1, hareket: true, efekt: 0.5, titresim: true,
-  motor: 'oto', model: {}, anahtar: {}, ozelTaban: '', hordeAcik: false, kesintisiz: true,
+  motor: 'oto', model: {}, anahtar: {}, ozelTaban: '', hazirAcik: true, hordeAcik: false, kesintisiz: true,
   duzey: 'dengeli', sicaklik: 0.8, uzunluk: 'oto', kisilik: 'zeka', ozelTalimat: '', isim: '', dil: 'oto',
   kalkan: true, araclar: true, hafizaAcik: true, oneriler: true,
   sesKaynak: 'oto', sesAd: '', sesHiz: 1, sesTon: 1, dinlemeDil: 'tr-TR', otoOku: false, surekli: true, altyazi: true,

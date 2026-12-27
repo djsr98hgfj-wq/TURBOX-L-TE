@@ -65,13 +65,13 @@ const Sohbet = {
     delete m.ham; delete m.onMetin; m.suruyor = false; m.ms = Math.round(performance.now() - bas); for (const a of m.adimlar) if (a.d === 'suruyor') a.d = m.durdu ? 'hata' : 'tamam';
     if (yeniden?.eski && m.metin) m.surumler = [...yeniden.eski, m.metin]; if (this.is === c) this.is = null; clearTimeout(z); if (this.s === s) this.tazele(m); await this.kaydet(s); Arayuz.durum(); if (!ses) Kure.durum = 'bekle';
     if (!m.hata && !m.durdu && !ses) { Ses.cal('geldi'); if (A.otoOku) Konus.soyle(m.metin); }
-    if (!m.hata && m.metin && !m.serbest) this.sonrasi(s, m, ilk && !s.baslik); else if (!s.baslik) { s.baslik = (metin || 'Görsel').slice(0, 48); await this.kaydet(s); }
+    if (!m.hata && m.metin && !m.serbest) this.sonrasi(s, m, ilk && !s.baslik); else if (!s.baslik) { s.baslik = (metin || 'Görsel').slice(0, 48); await this.kaydet(s); Arayuz.durum(); }
     return m;
   },
   // Başlık ve devam soruları tek küçük istekte üretilir
   async sonrasi(s, m, baslikGerek) {
     const soru = [...s.mesajlar].reverse().find((x) => x.rol === 'ben'); if (baslikGerek) s.baslik = (soru.metin || 'Yeni sohbet').replace(/\s+/g, ' ').slice(0, 48);
-    if (m.motor !== 'horde' && (A.oneriler || baslikGerek)) try { const j = await zamanAsimi(Zeka.sor(`Kullanıcı: ${soru.metin.slice(0, 700)}\nYardımcı: ${m.metin.slice(0, 1500)}\n\nKullanıcının dilinde yalnızca JSON yaz: {"baslik":"en çok 5 sözcüklük sohbet başlığı","sorular":["kullanıcının ağzından, birbirinden farklı 3 kısa devam mesajı"]}`, { json: true, enCok: 800 }), 25000); if (j) { if (baslikGerek && j.baslik) s.baslik = String(j.baslik).slice(0, 60); if (A.oneriler && Array.isArray(j.sorular)) m.sorular = j.sorular.map(String).filter(Boolean).slice(0, 3); } } catch { /* öneri şart değil */ }
+    if (!/^(horde|hazir)$/.test(m.motor) && (A.oneriler || baslikGerek)) try { const j = await zamanAsimi(Zeka.sor(`Kullanıcı: ${soru.metin.slice(0, 700)}\nYardımcı: ${m.metin.slice(0, 1500)}\n\nKullanıcının dilinde yalnızca JSON yaz: {"baslik":"en çok 5 sözcüklük sohbet başlığı","sorular":["kullanıcının ağzından, birbirinden farklı 3 kısa devam mesajı"]}`, { json: true, enCok: 800 }), 25000); if (j) { if (baslikGerek && j.baslik) s.baslik = String(j.baslik).slice(0, 60); if (A.oneriler && Array.isArray(j.sorular)) m.sorular = j.sorular.map(String).filter(Boolean).slice(0, 3); } } catch { /* öneri şart değil */ }
     if (this.s === s) this.tazele(m); await this.kaydet(s); Arayuz.durum();
   },
   yenile(id, ist) { const s = this.s; if (this.is) return; const i = s.mesajlar.findIndex((x) => x.id === id); if (i < 1) return; const e = s.mesajlar[i]; s.mesajlar = s.mesajlar.slice(0, i); s.mesajlar.at(-1); this.gonder('', { mod: e.mod, yeniden: { eski: e.metin && !e.hata ? (e.surumler || [e.metin]) : undefined, ist: ist || (e.metin && !e.hata ? `Az önceki soruya şu yanıtı vermiştin:\n${e.metin.slice(0, 1500)}\nAynı soruyu şimdi belirgin biçimde farklı ve daha iyi yanıtla.` : undefined) } }); },

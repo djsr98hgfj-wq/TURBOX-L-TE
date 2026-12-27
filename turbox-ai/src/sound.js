@@ -12,7 +12,9 @@ const Ses = {
     v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + 0.012); v.gain.exponentialRampToValueAtTime(0.0001, t + sure);
     o.connect(v); v.connect(hedef || this.efekt); o.start(t); o.stop(t + sure + 0.03);
   },
-  cal(ad) {
+  // Efekt çalınamasa bile düğmenin asıl işi sürer
+  cal(ad) { try { this.efektCal(ad); } catch (e) { console.warn('Ses efekti', e.message); } },
+  efektCal(ad) {
     if (!A.efekt) return;
     // Tarayıcı ilk dokunuştan önce sese izin vermez
     if (!this.c && !(navigator.userActivation ? navigator.userActivation.hasBeenActive : true)) return;

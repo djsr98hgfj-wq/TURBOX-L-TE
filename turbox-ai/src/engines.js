@@ -8,9 +8,10 @@ const MOTOR = {
   openrouter: { ad: 'OpenRouter', kisa: 'Tek anahtarla ücretsiz modeller.', taban: 'https://openrouter.ai/api/v1', al: 'https://openrouter.ai/keys', ornek: 'sk-or-…' },
   pollinations: { ad: 'Pollinations', kisa: 'Sohbet, görsel, video, ses ve müzik.', taban: 'https://gen.pollinations.ai/v1', al: 'https://enter.pollinations.ai/keys', ornek: 'sk_…' },
   ozel: { ad: 'Kendi sunucum', kisa: 'OpenAI uyumlu her adres: Ollama, LM Studio ve benzeri.', ornek: 'anahtar (gerekmeyebilir)' },
+  hazir: { ad: 'Hazır mod', kisa: 'Anahtarsız ve hesapsız, hemen çalışır. Günde 100 yanıt, 45 saniyede bir görsel.', taban: 'https://text.pollinations.ai', uc: '/openai', anahtarsiz: true },
   horde: { ad: 'Topluluk ağı', kisa: 'Anahtarsız ve hesapsız. Gönüllü bilgisayarlarda çalışır: yavaştır.', taban: 'https://oai.aihorde.net/v1', anahtarsiz: true },
 };
-const MOTOR_SIRA = ['puter', 'gemini', 'groq', 'openrouter', 'pollinations', 'ozel', 'horde'];
+const MOTOR_SIRA = ['puter', 'gemini', 'groq', 'openrouter', 'pollinations', 'ozel', 'hazir', 'horde'];
 
 class ZekaHata extends Error { constructor(tur, m, durum) { super(m); this.tur = tur; this.durum = durum; } }
 const HATA_YAZI = {
@@ -42,7 +43,8 @@ function durumHata(d, m) {
   return new ZekaHata('istek', m.slice(0, 220), d);
 }
 async function yanitHata(r) {
-  let m = ''; try { const t = await r.text(); try { let j = JSON.parse(t); if (Array.isArray(j)) j = j[0]; m = j.error?.message || j.message || (typeof j.error === 'string' ? j.error : '') || t; } catch { m = t; } } catch { /* gövde yok */ }
+  const ra = +(r.headers?.get('retry-after') || 0); let m = ''; try { const t = await r.text(); try { let j = JSON.parse(t); if (Array.isArray(j)) j = j[0]; m = j.error?.message || j.message || (typeof j.error === 'string' ? j.error : '') || t; } catch { m = t; } } catch { /* gövde yok */ }
+  if (/free limit reached/i.test(m)) { const e = new ZekaHata('kota', ra > 120 ? `Bugünkü ücretsiz yanıt hakkın doldu, saat ${new Date(Date.now() + ra * 1000).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })} gibi yenilenir. Beklemeden sürdürmek için ücretsiz bir anahtar bağla.` : HATA_YAZI.kota, r.status); e.bekle = ra || 60; return e; }
   return durumHata(r.status, String(m || r.statusText));
 }
 async function getir(u, o = {}, ms = 30000) {
@@ -76,7 +78,8 @@ const Puter = {
 
 const anahtar = (id) => (id === 'horde' ? (A.anahtar.horde || HORDE_ANON) : (A.anahtar[id] || ''));
 const taban = (id) => (id === 'ozel' ? (A.ozelTaban || '').replace(/\/+$/, '') : MOTOR[id].taban);
-const hazirMi = (id) => (id === 'puter' ? Puter.girisli() : id === 'ozel' ? !!A.ozelTaban : id === 'horde' ? !!A.hordeAcik : !!anahtar(id));
+const hazirMi = (id) => (id === 'puter' ? Puter.girisli() : id === 'ozel' ? !!A.ozelTaban : id === 'horde' ? !!A.hordeAcik : id === 'hazir' ? !!A.hazirAcik : !!anahtar(id));
+const yalnizHazir = () => { const b = bagliMotorlar(); return b[0] === 'hazir'; };
 const bagliMotorlar = () => MOTOR_SIRA.filter(hazirMi);
 
 // ---------- Model listeleri ----------
@@ -105,6 +108,7 @@ const Katalog = {
       const r = await getir('https://gen.pollinations.ai/text/models', { headers: { Authorization: 'Bearer ' + anahtar(id) } }); if (!r.ok) throw await yanitHata(r);
       const j = await r.json(); return (Array.isArray(j) ? j : j.data || []).map((m) => ({ id: m.id || m.name, ad: m.title || m.name || m.id, gorur: (m.input_modalities || []).includes('image'), arac: m.tools !== false, baglam: m.context_length || m.context_window || 0, ucretsiz: !m.paid_only }));
     }
+    if (id === 'hazir') { const r = await getir(taban(id) + '/models'); if (!r.ok) throw await yanitHata(r); return (await r.json()).filter((m) => (m.tier || 'anonymous') === 'anonymous' && (m.output_modalities || ['text']).includes('text')).map((m) => ({ id: m.name, ad: m.description?.split(/[,(]/)[0].trim() || m.name, takma: m.aliases || [], gorur: !!m.vision, arac: m.tools !== false, dusunur: false, baglam: 0 })); }
     const h = {}; if (anahtar(id)) h.Authorization = 'Bearer ' + anahtar(id);
     const r = await getir(taban(id) + '/models', { headers: h }); if (!r.ok) throw await yanitHata(r);
     const j = await r.json();
@@ -131,6 +135,7 @@ async function adaylar(id, duzey) {
     return s.length ? s : ['gemini-flash-latest'];
   }
   if (id === 'pollinations') { const s = varsa(...{ hizli: ['openai/gpt-5.4-nano'], dengeli: ['openai/gpt-5.4-mini', 'openai/gpt-5.4-nano'], dahi: ['openai/gpt-6-luna', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-nano'] }[duzey]); return s.length ? s : ['openai/gpt-5.4-nano']; }
+  if (id === 'hazir') return l.length ? l.slice(0, 2).map((m) => m.id) : ['openai'];
   const puan = (m) => {
     let p = Math.min(90, Math.log2((boyut(m.id) || 12) + 1) * 11);
     if (/gpt-oss-120|kimi|deepseek-v|qwen3(\.\d)?-(235|480|next)|glm-[45]|maverick|nemotron.*(super|ultra)/i.test(m.id)) p = Math.max(p, 88);
@@ -190,7 +195,7 @@ async function oaiCagri(id, model, ist, cb) {
     else if (ist.enCok) g.max_tokens = ist.enCok;
     if (kademe < 1) { if (ist.sicaklik != null) g.temperature = ist.sicaklik; if (ist.caba && id !== 'horde' && bilgi?.dusunur !== false && (id !== 'groq' || /gpt-oss|qwen/.test(model))) g.reasoning_effort = ist.caba; }
     if (kademe < 2 && ist.araclar?.length && !(bilgi && bilgi.arac === false)) g.tools = ist.araclar;
-    const r = await getir(taban(id) + '/chat/completions', { method: 'POST', headers: h, body: JSON.stringify(g), signal: ist.signal }, id === 'horde' ? 240000 : 90000);
+    const r = await getir(taban(id) + (MOTOR[id].uc || '/chat/completions'), { method: 'POST', headers: h, body: JSON.stringify(g), signal: ist.signal }, id === 'horde' ? 240000 : 90000);
     if (!r.ok) { const e = await yanitHata(r); if ((e.tur === 'istek' || r.status === 422) && kademe < 2) { kirpma[imza] = kademe + 1; continue; } if (e.tur === 'istek') delete kirpma[imza]; throw e; }
     if (kademe) LS.set('kirpma', kirpma);
     const s = { metin: '', dusunce: '', cagrilar: [] };
@@ -246,7 +251,7 @@ const Zeka = {
       } catch (h) {
         const e = hataYorumla(h); if (e.tur === 'iptal') throw e; son = e;
         const k = y.motor + '|' + y.model, t = Date.now();
-        if (e.tur === 'kota') soguma.set(k, t + 60e3); else if (e.tur === 'model') { soguma.set(k, t + 3600e3); delete Katalog.c[y.motor]; LS.del('katalog.' + y.motor); } else if (e.tur === 'bakiye') soguma.set(k, t + 600e3); else if (e.tur === 'anahtar') soguma.set(y.motor, t + 30e3); else if (e.tur === 'sunucu') soguma.set(k, t + 20e3);
+        if (e.tur === 'kota') soguma.set(e.bekle > 120 ? y.motor : k, t + (e.bekle || 60) * 1000); else if (e.tur === 'model') { soguma.set(k, t + 3600e3); delete Katalog.c[y.motor]; LS.del('katalog.' + y.motor); } else if (e.tur === 'bakiye') soguma.set(k, t + 600e3); else if (e.tur === 'anahtar') soguma.set(y.motor, t + 30e3); else if (e.tur === 'sunucu') soguma.set(k, t + 20e3);
         console.warn('Motor hatası', k, e.tur, e.message);
         if (geldi) { e.yarim = true; throw e; }
         if (i < yol.length - 1) cb.gecis?.(y, yol[i + 1], e);
@@ -299,6 +304,7 @@ const MotorArama = {
 const ORAN = { '1:1': [1024, 1024], '16:9': [1344, 768], '9:16': [768, 1344], '4:3': [1152, 896], '3:4': [896, 1152], '21:9': [1536, 640] };
 const indirBlob = async (u, h) => { const r = await getir(u, h ? { headers: h } : {}, 120000); if (!r.ok) throw await yanitHata(r); return r.blob(); };
 async function ogeyiSakla(kaynak) { const u = String(kaynak?.src || kaynak); if (u.startsWith('data:')) return { blob: dataBlob(u) }; try { return { blob: await indirBlob(u) }; } catch { return { uzak: u }; } }
+let hazirSira = Promise.resolve();
 const GorselMotor = {
   async puter({ istem, oran, kaynak, kalite }) {
     const p = await Puter.yukle(); const [w, h] = oran.split(':').map(Number); const o = { prompt: istem, ratio: { w, h } };
@@ -318,6 +324,19 @@ const GorselMotor = {
     const r = await getir(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': anahtar('gemini') }, body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: oran } } }) }, 120000);
     if (!r.ok) throw await yanitHata(r); const d = ((await r.json()).candidates?.[0]?.content?.parts || []).map((x) => x.inlineData || x.inline_data).find(Boolean); if (!d) throw new ZekaHata('istek', 'Görsel gelmedi, tarifi değiştir.');
     return { blob: dataBlob(`data:${d.mimeType || d.mime_type};base64,${d.data}`) };
+  },
+  // Anahtarsız uç: ağ başına 45 saniyede bir görsel. İstekler sıraya girer, süre dolunca kendiliğinden sürer
+  hazir({ istem, oran, signal, ilerle }) {
+    const [w, h] = ORAN[oran]; const is = async () => {
+      for (let n = 0; ; n++) {
+        if (signal?.aborted) throw new ZekaHata('iptal', 'Durduruldu');
+        const r = await getir(`https://image.pollinations.ai/prompt/${encodeURIComponent(istem.slice(0, 1200))}?width=${w}&height=${h}&seed=${Math.floor(Math.random() * 1e9)}&safe=true&private=true`, { signal }, 120000);
+        if (r.ok) { if (!/^image\//.test(r.headers.get('content-type') || '')) throw new ZekaHata('sunucu', 'Görsel gelmedi.'); return { blob: await r.blob() }; }
+        const e = await yanitHata(r); if (!(e.bekle <= 120) || n > 7) throw e;
+        for (let s = Math.ceil(e.bekle) + 1; s > 0; s--) { ilerle?.(`Ücretsiz sırada, ${s} sn`); await bekle(1000); if (signal?.aborted) throw new ZekaHata('iptal', 'Durduruldu'); }
+      }
+    };
+    const s = hazirSira.then(is, is); hazirSira = s.catch(() => {}); return s;
   },
   async horde({ istem, oran, kaynak, signal, ilerle }) {
     // Hesapsız kullanımda 576x576 piksel alanı her zaman açık
@@ -360,9 +379,9 @@ const VideoMotor = {
 };
 async function medyaUret(tur, ist) {
   const M = tur === 'video' ? VideoMotor : GorselMotor; const sec1 = tur === 'video' ? A.videoMotor : A.gorselMotor;
-  const sira = tur === 'video' ? ['puter', 'pollinations'] : ['puter', 'pollinations', 'gemini', 'horde'];
-  let l = sira.filter((id) => (id === 'horde' ? A.hordeAcik || !ist.kaynak : hazirMi(id)) && (soguma.get(tur + id) || 0) < Date.now());
-  if (sec1 !== 'oto' && M[sec1] && (sec1 === 'horde' || hazirMi(sec1))) l = [sec1, ...(A.kesintisiz ? l.filter((x) => x !== sec1) : [])];
+  const sira = tur === 'video' ? ['puter', 'pollinations'] : ['puter', 'pollinations', 'gemini', 'hazir', 'horde'];
+  let l = sira.filter((id) => (id === 'horde' ? A.hordeAcik || !ist.kaynak : hazirMi(id) && !(id === 'hazir' && ist.kaynak)) && (soguma.get(tur + id) || 0) < Date.now());
+  if (sec1 !== 'oto' && M[sec1] && (sec1 === 'horde' || hazirMi(sec1)) && !(sec1 === 'hazir' && ist.kaynak)) l = [sec1, ...(A.kesintisiz ? l.filter((x) => x !== sec1) : [])];
   if (!l.length) throw new ZekaHata('bagsiz', tur === 'video' ? 'Yapay zeka videosu için Puter ya da Pollinations bağlanmalı. Film yapımcısı ise bağlantısız da çalışır.' : HATA_YAZI.bagsiz);
   let son;
   for (const id of l) {

@@ -46,6 +46,12 @@ const Web = {
 };
 
 const HAVA = { 0: ['Açık', 'sun'], 1: ['Az bulutlu', 'cloud-sun'], 2: ['Parçalı bulutlu', 'cloud-sun'], 3: ['Kapalı', 'cloud'], 45: ['Sisli', 'cloud-fog'], 48: ['Kırağılı sis', 'cloud-fog'], 51: ['Hafif çisenti', 'cloud-drizzle'], 53: ['Çisenti', 'cloud-drizzle'], 55: ['Yoğun çisenti', 'cloud-drizzle'], 56: ['Donan çisenti', 'cloud-hail'], 57: ['Donan çisenti', 'cloud-hail'], 61: ['Hafif yağmur', 'cloud-rain'], 63: ['Yağmur', 'cloud-rain'], 65: ['Kuvvetli yağmur', 'cloud-rain'], 66: ['Donan yağmur', 'cloud-hail'], 67: ['Donan yağmur', 'cloud-hail'], 71: ['Hafif kar', 'cloud-snow'], 73: ['Kar', 'cloud-snow'], 75: ['Yoğun kar', 'cloud-snow'], 77: ['Kar taneleri', 'cloud-snow'], 80: ['Sağanak', 'cloud-rain'], 81: ['Sağanak', 'cloud-rain'], 82: ['Şiddetli sağanak', 'cloud-rain'], 85: ['Kar sağanağı', 'cloud-snow'], 86: ['Yoğun kar sağanağı', 'cloud-snow'], 95: ['Gök gürültülü', 'cloud-lightning'], 96: ['Dolu', 'cloud-hail'], 99: ['Şiddetli dolu', 'cloud-hail'] };
+// Yapay zeka yokken ya da kotası dolunca görsel tarifini İngilizceye çevirir (MyMemory, istek başına 500 bayt)
+async function yedekCeviri(t, nereden = 'tr', nereye = 'en') {
+  const by = (x) => new TextEncoder().encode(x).length; const p = ['']; for (const w of String(t).trim().split(/\s+/)) { if (by(p.at(-1) + ' ' + w) > 440) p.push(''); p[p.length - 1] = (p.at(-1) + ' ' + w).trim(); }
+  const c = await Promise.all(p.slice(0, 3).map(async (x) => { const j = await jget(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(x.slice(0, 440))}&langpair=${nereden}%7C${nereye}`); const y = j.responseData?.translatedText || ''; if (+j.responseStatus !== 200 || !y || /MYMEMORY WARNING/i.test(y)) throw new Error('Çeviri alınamadı'); return y; }));
+  const d = document.createElement('textarea'); d.innerHTML = c.join(' ').replace(/</g, '&lt;'); return d.value;
+}
 async function havaAl(sehir, signal) {
   const g = (await jget(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(sehir)}&count=1&language=tr`, signal)).results?.[0]; if (!g) throw new Error(`"${sehir}" bulunamadı`);
   const j = await jget(`https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`, signal);
